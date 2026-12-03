@@ -830,14 +830,17 @@ that ran past does.
 When an element that was in the read before a swipe is not in the read after
 it, the search says so in one line (#196): where the element was, where the
 first and the last row of the list stood before and after the swipe, and how far
-the list moved, told by the labelled rows the two reads share - the middle one
-of their moves and how many there were. A negative move is towards the start of
-the axis (up the screen, or left): `· target lost after the swipe - it was at
-540 1900; list rows 300..2100 -> 300..2100, moved -800 (5 rows in both reads)`.
-`moved 0` is a list that did not move while the element left it. `no row in
-both reads` is a list that moved further than the screen, or a list with no row
-on the screen (`-> none`); a list gone from the tree says `now no list in the
-dump`. Rows are told by a hash of their label, and no label is printed. After a
+the list moved, told by the labelled rows the two reads share. Rows that moved
+more than 8 px and rows that stayed are counted apart - a header or a tab bar
+stays while the content moves - and the move is the middle one of the rows that
+moved. A negative move is towards the start of the axis (up the screen, or
+left): `· target lost after the swipe - it was at 540 1900; list rows 300..2100
+-> 300..2100, moved -800 (5 rows in both reads)`; with rows that stayed, `moved
+-350 (1 row), 2 rows did not move`. `moved 0` is a list that did not move at
+all while the element left it. `no row in both reads` is a list that moved
+further than the screen, a list whose rows changed, or a list with no row on
+the screen (`-> none`); a list gone from the tree says `now no list in the
+dump`. Rows whose label two of them carry are left out. Rows are told by a hash of their label, and no label is printed. After a
 blind swipe (no list in the read before it) the rows are the labelled elements
 of the whole screen, and the line says whether the screen moved: `· target lost
 after a blind swipe - it was at 170 4587, screen 402 x 874; no list in the read

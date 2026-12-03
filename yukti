@@ -4934,9 +4934,13 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
 # (#196). Where it went is not known, so the line says what can be seen: where
 # the element was, where the first and the last row of the list stood before the
 # swipe and after it, and how far the list moved - told by the labelled rows the
-# two reads share (list_probe's `at`): the middle one of their moves, and how
-# many there were. No shared row - the list moved further than the screen, or
-# its rows changed - and the line says that. Positions only, and no labels: a
+# two reads share (list_probe's `at`). Rows that moved more than 8 px (the
+# rounding same_rows allows) and rows that stayed are counted apart: a header, a
+# tab bar or the frame of the whole app stay where they are while the content
+# moves, and a middle taken over all of them would say 0 for a screen that went
+# up. The move is the middle one of the rows that moved; `moved 0` only when
+# none did. No shared row - the list moved further than the screen, or its rows
+# changed - and the line says that. Positions only, and no labels: a
 # label may be anything the app shows.
 # The list after is the one that held the element where it was: with no element
 # on the screen list_probe would take the largest list, which may be another.
@@ -4962,18 +4966,22 @@ lost_note(){ local was="$1" before="$2" d="$3" w="$4" h="$5" after="" kind="" b 
 lost_side(){ set -- $1
   if [ -z "${1:-}" ] || [ "$1" = none ]; then printf 'none'; else printf '%s..%s' "$2" "$3"; fi; }
 # lost_moved <probe before> <probe after> - how far the shared rows moved: the
-# middle one of their moves (positive - towards the end of the axis), and how
-# many rows there were. The last field of either probe is its `at`.
+# middle one of the moves of the rows that moved (positive - towards the end of
+# the axis), how many moved and how many stayed. The last field of either probe
+# is its `at`.
 lost_moved(){ local x y
   x="${1##* }"; y="${2##* }"
   { [ -n "$1" ] && [ -n "$2" ] && [ "$x" != - ] && [ "$y" != - ]; } || { printf 'no row in both reads'; return 0; }
   printf '%s\n%s\n' "$x" "$y" | awk -F, '
     NR==1 { for (i=1;i<=NF;i++) { split($i,p,":"); b[p[1]]=p[2] } }
-    NR==2 { for (i=1;i<=NF;i++) { split($i,p,":"); if (p[1] in b) m[++n]=p[2]-b[p[1]] } }
+    NR==2 { for (i=1;i<=NF;i++) { split($i,p,":"); if (p[1] in b) { v=p[2]-b[p[1]]; k++
+              if (v > 8 || v < -8) m[++n]=v; else z++ } } }
     END {
-      if (!n) { printf "no row in both reads"; exit }
+      if (!k) { printf "no row in both reads"; exit }
+      if (!n) { printf "moved 0 (%d row%s in both reads)", z, (z==1?"":"s"); exit }
       for (i=2;i<=n;i++) { v=m[i]; for (j=i-1;j>=1 && m[j]>v;j--) m[j+1]=m[j]; m[j+1]=v }
-      printf "moved %d (%d row%s in both reads)", m[int((n+1)/2)], n, (n==1?"":"s") }'; }
+      if (z) printf "moved %d (%d row%s), %d row%s did not move", m[int((n+1)/2)], n, (n==1?"":"s"), z, (z==1?"":"s")
+      else printf "moved %d (%d row%s in both reads)", m[int((n+1)/2)], n, (n==1?"":"s") }'; }
 # The share of a swipe the element travelled, when it is not one a list moves
 # by (#116, scroll_search). Kept in hundredths: bash counts in whole numbers.
 ratio_note(){ local v="$1" s=""; [ "$v" -ge 0 ] || { s=-; v=$(( -v )); }

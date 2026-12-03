@@ -2986,6 +2986,40 @@ begin "lost: a list with no row on the screen after the swipe gives no move"
 status_is 1; lost_line_is "540 1900" "300..2100 -> none, no row in both reads"
 verdict; helper_done
 
+# Rows that moved and a row that stayed are counted apart, and the move is the
+# middle one of the rows that moved: -100, -40 and -20 give -40.
+helper_case scroll-lost-note-middle
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(lbox "$(lrow Sticky 300)" "$(lrow A 500)" "$(lrow B 700)" "$(lrow C 900)" "$(lrow Target 1900)")"
+helper_screen "$case_dir/adb/helper-2.xml" "$(lbox "$(lrow Sticky 300)" "$(lrow A 400)" "$(lrow B 660)" "$(lrow C 880)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json" -- YUKTI_SCROLL_BUDGET=2
+begin "lost: the move is the middle one of the rows that moved, and a row that stayed is counted apart"
+status_is 1; lost_line_is "540 1900" "300..1900 -> 300..880, moved -40 (3 rows), 1 row did not move"
+verdict; helper_done
+
+# Two rows with one label cannot say which of them moved: left out.
+helper_case scroll-lost-note-dup
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(lbox "$(lrow Dup 300)" "$(lrow Dup 500)" "$(lrow A 700)" "$(lrow Target 1900)")"
+helper_screen "$case_dir/adb/helper-2.xml" "$(lbox "$(lrow Dup 260)" "$(lrow Dup 460)" "$(lrow A 660)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json" -- YUKTI_SCROLL_BUDGET=2
+begin "lost: rows that carry one label are left out of the move"
+status_is 1; lost_line_is "540 1900" "300..1900 -> 260..660, moved -40 (1 row in both reads)"
+verdict; helper_done
+
+# Android, no list in the tree: a blind swipe, and the rows of the whole screen.
+helper_case scroll-lost-note-blind
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(lrow A 600)$(lrow B 1000)$(lrow Target 2150)"
+helper_screen "$case_dir/adb/helper-2.xml" "$(lrow B 600)$(lrow C 1000)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "lost: on Android an element lost after a blind swipe is said with the rows of the whole screen"
+status_is 1; count_is out.txt "· target lost after a blind swipe - it was at 540 2150, screen 1080 x 2400; no list in the read before the swipe; screen rows 600..2150 -> 600..1000, moved -400 (1 row in both reads)" 1
+verdict; helper_done
+
 # iOS, a list in the tree: the rows are the elements whose centre is in it.
 iel(){ printf '{"type":"%s","role_description":"%s","AXLabel":"%s","frame":{"x":%d,"y":%d,"width":%d,"height":%d}}' "$@"; }
 ios_case scroll-lost-note-ios
@@ -3011,6 +3045,20 @@ begin "lost: on iOS an element lost after a blind swipe is said, with the screen
 status_is 1; count_is out.txt "· target lost after a blind swipe - it was at 170 4587, screen 402 x 874; no list in the read before the swipe; screen rows 320..320 -> 320..320, moved 0 (1 row in both reads)" 1
 has out.txt "scrollToText: 'Target' came into view at 170 4587 and the swipes took it out of view again - it is not on the screen now"
 count_is idb/log "ui swipe" 8
+verdict
+
+# A blind swipe that moved the content while the frame of the app and a header
+# stayed: the line says the move of the rows that moved, not 0 (#220).
+ios_case scroll-lost-note-ios-blind-header
+tree "$case_dir/idb/desc-1.json" "$(iel Application application App 0 0 402 874)" "$(iel StaticText text Header 20 180 300 40)" \
+  "$(iel StaticText text A 20 300 300 40)" "$(iel StaticText text B 20 500 300 40)" "$(iel StaticText text C 20 700 300 40)" \
+  "$(iel StaticText text Target 20 4567 300 40)"
+tree "$case_dir/idb/desc-2.json" "$(iel Application application App 0 0 402 874)" "$(iel StaticText text Header 20 180 300 40)" \
+  "$(iel StaticText text C 20 350 300 40)" "$(iel StaticText text D 20 550 300 40)" "$(iel StaticText text E 20 750 300 40)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
+run_ios "$case_dir/flow.json"
+begin "lost: a blind swipe that moved the content under a header that stayed says the move, not 0"
+status_is 1; has out.txt "; screen rows "; has out.txt ", moved -350 (1 row), 2 rows did not move"
 verdict
 
 # Lost on the last of the eight blind swipes: the lookup after the loop says it,
