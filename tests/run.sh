@@ -7604,6 +7604,110 @@ begin "iOS: a read in the round that takes longer than a second ends the round"
 status_is 1; ilaunches_are 1; [ "$(cat "$case_dir/idb/describes" 2>/dev/null)" -le 3 ] || no "the screen was read $(cat "$case_dir/idb/describes") times, wanted at most 3"
 verdict
 
+# ── #213: where a flow's time goes, by kind ──────────────────────────────────
+# Reads had their line; the rest of a step had none. Every action, the point
+# read before an iOS tap, a fixed pause and the parse of a tree is now counted
+# under one kind, and the flow ends with the totals: a log line and properties
+# in the JUnit file. The fakes take as long as a case tells them to, so a total
+# is checked against a floor it cannot reach without the time being counted.
+# prop <name> - a property of res/flow.xml, nothing when it is not there.
+prop(){ "$PY3" - "$case_dir/res/flow.xml" "$1" <<'PY' 2>/dev/null
+import sys, xml.etree.ElementTree as E
+for p in E.parse(sys.argv[1]).iter("property"):
+    if p.get("name") == sys.argv[2]: print(p.get("value"))
+PY
+}
+# at_least <name> <ms> / below <name> <ms> - the property against a bound.
+at_least(){ local v; v="$(prop "$1")"; case "$v" in ''|*[!0-9]*) no "$1 is '$v', not a number of ms"; return;; esac
+  [ "$v" -ge "$2" ] || no "$1 is $v ms, wanted at least $2"; }
+under(){ local v; v="$(prop "$1")"; case "$v" in ''|*[!0-9]*) no "$1 is '$v', not a number of ms"; return;; esac
+  [ "$v" -lt "$2" ] || no "$1 is $v ms, wanted under $2"; }
+# kinds_add_up - all six on the flow, and together the flow's own time.
+kinds_add_up(){ "$PY3" - "$case_dir/res/flow.xml" <<'PY' || no "the six times are not all there, or do not add up to the flow's time"
+import sys, xml.etree.ElementTree as E
+r = E.parse(sys.argv[1]).getroot(); s = r.find("testsuite")
+p = dict((x.get("name"), x.get("value")) for x in s.iter("property"))
+k = ["time-" + n for n in ("read", "action", "point", "lookup", "pause", "other")]
+if not all(n in p and p[n].isdigit() for n in k): sys.exit(1)
+if abs(sum(int(p[n]) for n in k) - int(float(s.get("time")) * 1000)) > 1: sys.exit(1)
+PY
+}
+
+dev_case time-tap
+screen "$case_dir/adb/dump-1.xml" "$(node Button go Go)"; printf '0.3' > "$case_dir/adb/tap-delay"
+flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "go" }'
+run_flow "$case_dir/flow.json"
+begin "time by kind, Android: a slow tap is counted as an action, said, and in the JUnit file"
+status_is 0; fake_used; has out.txt "· tap adb "; at_least time-action 300; kinds_add_up; xml_valid res/flow.xml
+has out.txt "time by kind: read "
+verdict
+
+ios_case time-itap
+tree "$case_dir/idb/desc-1.json" "$(ibutton go)"; ipoint go 100 300 200 100
+printf '0.3' > "$case_dir/idb/tap-delay"; printf '0.2' > "$case_dir/idb/point-delay"
+flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "go" }'
+run_ios "$case_dir/flow.json"
+begin "time by kind, iOS: the tap is an action, the point read before it is a point, each once"
+status_is 0; count_is idb/log "ui tap " 1; has out.txt "· tap idb "; at_least time-action 300; under time-action 500
+at_least time-point 200; under time-point 300; kinds_add_up; xml_valid res/flow.xml
+verdict
+
+# The parse is timed from the tree in hand: a slow read is not counted again.
+dev_case time-lookup
+screen "$case_dir/adb/dump-1.xml" "$(node Button go Go)"; printf '0.6' > "$case_dir/adb/dump-delay"
+flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "go" }'
+run_flow "$case_dir/flow.json"
+begin "time by kind, Android: a slow read is a read, and not a lookup as well"
+status_is 0; at_least time-read 600; under time-lookup 500; kinds_add_up
+verdict
+
+ios_case time-ilookup
+tree "$case_dir/idb/desc-1.json" "$(ibutton go)"; ipoint go 100 300 200 100; printf '0.6' > "$case_dir/idb/slow"
+flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "go" }'
+run_ios "$case_dir/flow.json"
+begin "time by kind, iOS: a slow read is a read, and not a lookup as well"
+status_is 0; at_least time-read 600; under time-lookup 500; kinds_add_up
+verdict
+
+# Text: one line a step, with the number of commands and never the characters.
+dev_case time-type
+screen "$case_dir/adb/dump-1.xml" "$(field email true 100,500,900,600)"
+flow_file "$case_dir/flow.json" '{ "do": "type", "value": "${TEST_VALUE}" }'
+run_flow "$case_dir/flow.json" TEST_VALUE="$VALUE"
+begin "time by kind, Android: type says one text line with its three bursts, and not the text"
+status_is 0; typed_is "$VALUE"; ilines_are 1 "· text adb "; has out.txt ", 3 command(s)"
+grep -F "· text " "$case_dir/out.txt" | grep -qF "synthetic" && no "the text line holds what was typed"
+kinds_add_up
+verdict
+
+ios_case time-itype
+tree "$case_dir/idb/desc-1.json" "$(itext email 200)"
+flow_file "$case_dir/flow.json" '{ "do": "type", "value": "${TEST_VALUE}" }'
+run_ios "$case_dir/flow.json" TEST_VALUE="$VALUE"
+begin "time by kind, iOS: one text line for 22 keys, the pause after each key counted and not said"
+status_is 0; ityped_is "$VALUE"; bursts_are 22; ilines_are 1 "· text idb "; has out.txt ", 22 command(s)"
+grep -F "· text " "$case_dir/out.txt" | grep -qF "synthetic" && no "the text line holds what was typed"
+ilines_are 0 "· pause type "; at_least time-pause 2640; kinds_add_up
+verdict
+
+dev_case time-wait
+screen "$case_dir/adb/dump-1.xml" "$(node Button go Go)"
+flow_file "$case_dir/flow.json" '{ "do": "wait", "value": "1" }'
+run_flow "$case_dir/flow.json"
+begin "time by kind: a wait step is a pause, said with its reason"
+status_is 0; has out.txt "· pause wait "; at_least time-pause 1000; under time-action 1; kinds_add_up
+verdict
+
+# The lines that were there keep their words: a reader of old logs and of new
+# ones counts them the same way.
+dev_case time-lines-kept
+screen "$case_dir/adb/dump-1.xml" "$(node Button go Go)"
+flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "go" }'
+run_flow "$case_dir/flow.json"
+begin "time by kind: the read line is as it was"
+status_is 0; grep -qE '^  · read dump [0-9]+ ms$' "$case_dir/out.txt" || no "no read line in its old form"
+verdict
+
 nf="$(not_found)"; [ -z "$nf" ] || { fail=$((fail + 1)); printf 'FAIL after the last case\n     %s\n' "$nf"; }
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

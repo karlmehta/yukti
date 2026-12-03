@@ -598,7 +598,32 @@ read_note(){ local d ms; d="$(run_dir)"; ms=$(( ($(us_of "$(now)") - $(us_of "$2
   [ -z "$d" ] || printf 'x' >> "$d/reads-$1" 2>/dev/null || true
   # The last iOS read's cost, beside the flow's record, for the pause of a wait
   # (poll_pause): the read runs in a subshell, so a file carries it out.
-  [ "$1" != idb ] || [ -z "${FLOW_REC:-}" ] || printf '%s' "$ms" > "$FLOW_REC.read-ms" 2>/dev/null || true; }
+  [ "$1" != idb ] || [ -z "${FLOW_REC:-}" ] || printf '%s' "$ms" > "$FLOW_REC.read-ms" 2>/dev/null || true
+  time_add read "$ms"; }
+# Where the rest of a flow's time goes (#213), by kind: an action (tap, swipe,
+# key, text), the point read before an iOS tap (point), a fixed pause of the
+# engine with its reason (pause), and the parse of a tree for an element
+# (lookup - timed by the parse itself, from the tree in hand to its exit, so a
+# read in the same pipe is not counted twice). Every kind is a leaf: nothing is
+# counted under two of them. The totals live in files beside the flow's record,
+# not in the lines: a command under 2>/dev/null loses its line, a subshell its
+# variables. The end of the flow adds them up (flow_results).
+time_add(){ [ -z "${FLOW_REC:-}" ] || printf '%s\n' "$2" >> "$FLOW_REC.t-$1" 2>/dev/null || true; }
+# tnote <kind> <tool> <t0> [quiet] - the time since t0: a line, and the total.
+tnote(){ local ms; ms=$(( ($(us_of "$(now)") - $(us_of "$3")) / 1000 ))
+  [ -n "${4:-}" ] || printf '  · %s %s %d ms\n' "$1" "$2" "$ms" >&2
+  time_add "$1" "$ms"; }
+# timed <kind> <tool> <command...> - the command, timed; its status is kept.
+timed(){ local k="$1" tl="$2" t0 rc=0; shift 2; t0="$(now)"; "$@" || rc=$?; tnote "$k" "$tl" "$t0"; return "$rc"; }
+# Text goes a burst or a key at a time: each command counted, one line a step
+# (text_note) with the number of commands and never the characters.
+TXT_MS=0; TXT_N=0
+ttext(){ local t0 rc=0 ms; t0="$(now)"; "$@" || rc=$?
+  ms=$(( ($(us_of "$(now)") - $(us_of "$t0")) / 1000 )); TXT_MS=$(( TXT_MS + ms )); TXT_N=$(( TXT_N + 1 ))
+  time_add text "$ms"; return "$rc"; }
+text_note(){ [ "$TXT_N" -eq 0 ] || printf '  · text %s %d ms, %d command(s)\n' "$1" "$TXT_MS" "$TXT_N" >&2; TXT_MS=0; TXT_N=0; }
+# pause_s <seconds> <why> [quiet] - a fixed pause of the engine, and its reason.
+pause_s(){ local t0; t0="$(now)"; sleep "$1"; tnote pause "$2" "$t0" "${3:-}"; }
 read_summary(){ local d h u f i c r b; d="$(run_dir)"; [ -n "$d" ] || return 0
   h="$(cat "$d/reads-helper" 2>/dev/null || true)"; u="$(cat "$d/reads-dump" 2>/dev/null || true)"
   f="$(cat "$d/helper-fallbacks" 2>/dev/null || true)"
@@ -672,6 +697,9 @@ match=(sys.argv[3] if len(sys.argv)>3 else "exact")
 # last match leaves with status 5 and the number of matches on its output.
 out=(sys.argv[4] if len(sys.argv)>4 else "centre")
 xml=sys.stdin.read()
+# The time of the parse itself (#213): from the tree in hand to the exit, not the read.
+import atexit as _ax, os as _os, time as _tm
+_ax.register(lambda t=_tm.time(), f=_os.environ.get("YUKTI_T_LOOKUP"): f and open(f, "a").write("%d\n" % ((_tm.time() - t) * 1000)))
 # Nothing arrived: the dump failed and said so on its own line. Status 1 is "the
 # screen could not be read"; status 3 below is the different, quieter case where
 # a tree did arrive and cannot be judged.
@@ -944,7 +972,7 @@ for m in re.finditer(r"<node\b[^>]*>", xml):
     if best is None or (w,w*h)>(best[0],best[1]): best=(w,w*h,(y1+y2)//2,x1,x2)
 if best: print(best[2],best[3],best[4])
 '; }
-atap(){ apaths; adb shell input tap "$1" "$2"; }
+atap(){ apaths; timed tap adb adb shell input tap "$1" "$2"; }
 asend(){ local s="$1" q
   # Quote for the ON-DEVICE shell so metacharacters can't expand. Unquoted, a *
   # in a password was glob-expanded by /system/bin/sh (an 8-char password
@@ -952,7 +980,7 @@ asend(){ local s="$1" q
   # then map spaces to %s which `input text` turns back into spaces.
   q=$(printf '%s' "$s" | sed "s/'/'\\\\''/g")
   q=${q// /%s}
-  adb shell "input text '$q'" || die "type: the device refused the text"; }
+  ttext adb shell "input text '$q'" || die "type: the device refused the text"; }
 # The focused field as `type` sees it: TPW (masked or not), TN (characters
 # shown), TTX (the text). Globals, because the answer is three values and the
 # caller has to be able to stop the run when there is no answer.
@@ -1002,7 +1030,7 @@ atype(){ apaths; local s="$1" shows="${2:-}" e m before start pre="" v i try emp
     while [ "$i" -lt "${#v}" ]; do asend "${v:$i:8}"; i=$((i+8)); done
     aread_typed
     # A field that renders late is not a field that lost characters.
-    atyped_is "$start" "$pre$e" || { sleep 0.5; aread_typed; }
+    atyped_is "$start" "$pre$e" || { pause_s 0.5 type-recheck; aread_typed; }
     atyped_is "$start" "$pre$e" && { [ "$try" = 1 ] || type_arrived "$try" "$shows" "$m"; return 0; }
     [ "$try" = 3 ] && break
     warn "type: attempt $try lost characters - clearing the field and typing again"
@@ -1021,9 +1049,9 @@ atype(){ apaths; local s="$1" shows="${2:-}" e m before start pre="" v i try emp
 # would be the same wrong field under a second attempt.
 aerase_typed(){ local n="$1" keys probe
   keys="$(printf ' 67%.0s' $(seq 1 $((n+1))))"
-  adb shell input keyevent 123 $keys || die "type: the device refused the delete key"
+  ttext adb shell input keyevent 123 $keys || die "type: the device refused the delete key"
   aread_typed; probe="$TTX"
-  adb shell input keyevent 67 || die "type: the device refused the delete key"
+  ttext adb shell input keyevent 67 || die "type: the device refused the delete key"
   aread_typed
   [ "$TTX" = "$probe" ] || die "type: the field still holds text after deleting it - it cannot be typed again"; }
 # Keys are named in the flow file, never numbered: a step that says `66` reads as
@@ -1033,7 +1061,7 @@ KEY_NAMES="back enter home delete tab escape"
 akey(){ apaths; local c
   case "$1" in back) c=4;; enter) c=66;; home) c=3;; delete) c=67;; tab) c=61;; escape) c=111;;
     *) die "pressKey: no Android key code for '$1'";; esac
-  adb shell input keyevent "$c"; }
+  timed key adb adb shell input keyevent "$c"; }
 # The IME's own answer about itself. A soft keyboard draws in its own window and
 # never appears in the view dump the flows read, so "is it up" cannot be asked of
 # the screen. Three outcomes, not two: up (0), down (1), and the device did not
@@ -1159,7 +1187,7 @@ aclear(){ apaths; local x="$1" y="$2" vb="${3:-clearText}" sdk before after prob
   case "$cls" in *EditText*) ;; *) die "$vb: the element at $x,$y is a ${cls:-node with no class}, not a text field";; esac
   [ "$enb" = true ] || die "$vb: the field at $x,$y is disabled - it takes no keys"
   [ "$fcb" = true ] || die "$vb: the field at $x,$y cannot take focus - the keys would go elsewhere"
-  adb shell input tap "$x" "$y" || die "$vb: the device refused the tap on the field"
+  timed tap adb adb shell input tap "$x" "$y" || die "$vb: the device refused the tap on the field"
   # From here on the focused field is the subject: it is the one the keys reach.
   # Which is only safe once it is the SAME field - a tap that opened a picker,
   # or landed on a keyboard the dump does not show, leaves focus where it was,
@@ -1186,8 +1214,8 @@ aclear(){ apaths; local x="$1" y="$2" vb="${3:-clearText}" sdk before after prob
     fi
     asked=1
   fi
-  adb shell input keycombination 113 29 || die "$vb: the device refused select-all (Ctrl+A)"
-  adb shell input keyevent 67 || die "$vb: the device refused the delete key"
+  ttext adb shell input keycombination 113 29 || die "$vb: the device refused select-all (Ctrl+A)"
+  ttext adb shell input keyevent 67 || die "$vb: the device refused the delete key"
   st=0; out="$(afield focusedn)" || st=$?
   [ "$st" -eq 0 ] || lookup_die "$st" "$vb: the tap at $x,$y did not put focus in a text field"
   IFS=$'\x1f' read -r n2 cls enb fcb res2 box2 after <<<"$out"
@@ -1216,7 +1244,7 @@ aclear(){ apaths; local x="$1" y="$2" vb="${3:-clearText}" sdk before after prob
   # remove ONE character - which also changes the text and would read as
   # success. One more delete separates the two: on an empty field it changes
   # nothing, on a field still holding text it takes another character.
-  adb shell input keyevent 67 || die "$vb: the device refused the delete key"
+  ttext adb shell input keyevent 67 || die "$vb: the device refused the delete key"
   out="$(afield focused)" || lookup_die $? "$vb: nothing on the screen has focus"
   IFS=$'\x1f' read -r cls enb fcb res box probe <<<"$out"
   [ "$probe" = "$after" ] || die "$vb: the field still holds text after select-all and delete"
@@ -1476,7 +1504,7 @@ app_wait(){ local want="$1" n=$(( $2 * 2 )) st
   while :; do st=0; app_front || st=$?
     [ "$st" -ne "$want" ] || return 0
     n=$((n - 1)); [ "$n" -gt 0 ] || return 1
-    sleep .5; done; }
+    pause_s .5 app-wait quiet; done; }
 seen_words(){ [ -z "$APP_SEEN" ] || printf ' - in front: %s' "$APP_SEEN"; }
 # The process of the app, nothing when it is not running. iOS lists a running app
 # in launchctl as UIKitApplication:<bundle id>[...], its pid first.
@@ -1500,9 +1528,9 @@ app_background(){ local s="${1:-0}"
   bg_app background
   app_wait 0 3 || die "background: $APP_ID is not in front$(seen_words) - there is nothing to send to the background"
   if [ "$APP_PLAT" = android ]; then akey home >/dev/null 2>&1 || die "background: the device refused the Home key"
-  else idb ui button HOME --udid "$APP_UDID" >/dev/null 2>&1 || die "background: the simulator refused the Home button"; fi
+  else timed key idb idb ui button HOME --udid "$APP_UDID" >/dev/null 2>&1 || die "background: the simulator refused the Home button"; fi
   app_wait 1 5 || die "background: $APP_ID is still in front 5 s after Home"
-  [ "$s" = 0 ] || sleep "$s"
+  [ "$s" = 0 ] || pause_s "$s" background
   ok "background: $APP_ID behind $APP_SEEN for $s s"; }
 # A return is a return to the same process. An app the system stopped while it
 # was away would be started afresh by the same command, and the flow would go on
@@ -2024,7 +2052,7 @@ ios_unstick(){ local u="$1" out="$2" m="${FLOW_REC:-}" d t0 t1 again i
   # an app that is busy, not one still drawing: no more reads then, as the
   # back-off of a wait asks (#204).
   if [ -e "$m.launched" ]; then rm -f "$m.launched" 2>/dev/null || true
-    for i in 1 2 3; do sleep 1; t0="$(now)"; again="$(idb ui describe-all --udid "$u" 2>/dev/null)" || true; t1="$(now)"
+    for i in 1 2 3; do pause_s 1 unstick; t0="$(now)"; again="$(idb ui describe-all --udid "$u" 2>/dev/null)" || true; t1="$(now)"
       [ -n "$again" ] || continue; read_note idb "$t0"; out="$again"
       ios_blank "$out" || { read_blank 0; printf '%s' "$out"; return 0; }
       [ $(( ($(us_of "$t1") - $(us_of "$t0")) / 1000 )) -le 1000 ] || break; done; fi
@@ -2041,7 +2069,7 @@ ios_unstick(){ local u="$1" out="$2" m="${FLOW_REC:-}" d t0 t1 again i
     printf '%s' "$out"; return 0; fi
   # One more read first: a tree read while the app is still drawing is blank too,
   # and that one needs no relaunch.
-  sleep 1; t0="$(now)"; again="$(idb ui describe-all --udid "$u" 2>/dev/null)" || true
+  pause_s 1 unstick; t0="$(now)"; again="$(idb ui describe-all --udid "$u" 2>/dev/null)" || true
   if [ -n "$again" ]; then read_note idb "$t0"; out="$again"; ios_blank "$out" || { read_blank 0; printf '%s' "$out"; return 0; }; fi
   # Blank twice a second apart: the threads of this process now, before the
   # relaunch below ends it. A relaunch that does not help is taken again below:
@@ -2058,7 +2086,7 @@ ios_unstick(){ local u="$1" out="$2" m="${FLOW_REC:-}" d t0 t1 again i
   ( YUKTI_STEP_ERR=""; YUKTI_UNSTICK_BUSY=1; app_relaunch ) >&2 || {
     ios_blank_say "the app gives a blank tree (no element with a size); the relaunch did not help - its own line above says why"
     printf '%s' "$out"; return 0; }
-  for i in 1 2 3 4 5 6 7 8; do sleep 1; t0="$(now)"; again="$(idb ui describe-all --udid "$u" 2>/dev/null)" || true
+  for i in 1 2 3 4 5 6 7 8; do pause_s 1 unstick; t0="$(now)"; again="$(idb ui describe-all --udid "$u" 2>/dev/null)" || true
     [ -n "$again" ] || continue; read_note idb "$t0"; out="$again"
     ios_blank "$out" || { read_blank 0; printf '%s' "$out"; return 0; }; done
   # Blank in the new process too: its threads as well - the next flow ends it.
@@ -2078,7 +2106,7 @@ ui(){ is_android && { aui; return; }; [ -n "$HELD_TREE" ] && { printf '%s' "$HEL
     # reads, so a relaunch that did not help still brings the back-off (#204).
     [ -n "${YUKTI_UNSTICK_BUSY:-}" ] || { read_blank 0; [ -z "${FLOW_REC:-}" ] || : > "$FLOW_REC.read-ms" 2>/dev/null || true; }
     [ -n "$tried" ] || { idb_forget "$u"; idb_ready "$u"; tried=1; }
-    sleep 0.6; done
+    pause_s 0.6 read-retry; done
   # An empty tree after four tries is idb failing, not a screen with nothing on
   # it: a booted simulator always reports at least its window. Returning the
   # empty string made every caller read it as "the element is not there". The
@@ -2113,6 +2141,9 @@ match=(sys.argv[3] if len(sys.argv)>3 else "exact")
 # the matches, status 5 past the last. Same contract as the Android path.
 out=(sys.argv[4] if len(sys.argv)>4 else "centre")
 raw=sys.stdin.read().strip()
+# The time of the parse itself (#213): from the tree in hand to the exit, not the read.
+import atexit as _ax, os as _os, time as _tm
+_ax.register(lambda t=_tm.time(), f=_os.environ.get("YUKTI_T_LOOKUP"): f and open(f, "a").write("%d\n" % ((_tm.time() - t) * 1000)))
 if not raw: sys.exit(1)   # 1 = the tree never arrived; ui() has already said why
 # Something arrived and it is not a tree: a traceback here would leave the step
 # with no words of its own, so this is status 2 - answered, unreadable - the way
@@ -2346,7 +2377,7 @@ elif out=="why":
     if zero: print("zero",*zero)
     elif off: print("off",*off)
 ' "$1" "${2:-text}" "${3:-exact}" "${4:-centre}" "${5:-}" "${6:-}"; }
-tap(){ is_android && { atap "$1" "$2"; return; }; paths; idb ui tap --udid "$(U)" "${1:?x}" "${2:?y}"; }
+tap(){ is_android && { atap "$1" "$2"; return; }; paths; timed tap idb idb ui tap --udid "$(U)" "${1:?x}" "${2:?y}"; }
 # iOS: what is really under a tap point. The lookups above judge an element by
 # its own frame only - in the window, of real size - and never ask whether
 # something drawn over it takes the touch. A button scrolled behind the tab bar
@@ -2510,7 +2541,7 @@ print("covered",cover)
 '
 ihit(){ local q="$1" mode="$2" x="$3" y="$4" in="${5:-}" idx="${6:-}" pt v box tree
   is_android && { echo ok; return 0; }
-  paths; pt="$(idb ui describe-point --udid "$(U)" "$x" "$y" 2>/dev/null)" || pt=""
+  paths; pt="$(timed point idb idb ui describe-point --udid "$(U)" "$x" "$y" 2>/dev/null)" || pt=""
   v="$(YUKTI_PT="$pt" "$PY" -c "$IHIT_PY" "$q" "$mode")" || v=unknown
   case "$v" in covered*)
     # One read serves both: the target's frame and the tree the rules look at.
@@ -2631,11 +2662,14 @@ dismiss(){ local L xy st hit v round=0
     HELD_TREE=""
     [ -n "$hit" ] || return 0
     tap $xy || die "dismiss: the device refused the tap on '$hit'"
-    sleep 0.6; ok "dismissed '$hit'"
+    pause_s 0.6 dismiss; ok "dismissed '$hit'"
     round=$((round + 1))
     [ "$round" -lt 6 ] || { warn "dismiss: six interstitials tapped in a row - stopping here without reading the screen again, and leaving whatever is on it to the step that follows"; return 0; }
   done; }
-type_str(){ [ -n "${1:-}" ] || die "type: the value is empty"; is_android && { atype "$1" "${2:-}"; return; }; itype "$1" "${2:-}"; }
+# Its status as it was: a failure under -e still stops the run where it did.
+type_str(){ [ -n "${1:-}" ] || die "type: the value is empty"; local st; TXT_MS=0; TXT_N=0
+  if is_android; then atype "$1" "${2:-}"; st=$?; text_note adb; else itype "$1" "${2:-}"; st=$?; text_note idb; fi
+  return "$st"; }
 # How `type` ends, the same words on both platforms. With "shows" (#128) the
 # field filters what is typed, so the counts are of what it shows and what
 # "shows" expects, not of what was sent. Counts, never the value.
@@ -2725,11 +2759,11 @@ itype(){ paths; local s="$1" shows="${2:-}" e m=${#1} u was st try i n=0
   for try in 1 2 3; do
     i=0
     while [ "$i" -lt "$m" ]; do
-      idb ui text --udid "$u" "${s:$i:1}" >/dev/null 2>&1 || die "type: the simulator refused a key"
-      sleep 0.12; i=$((i+1))
+      ttext idb ui text --udid "$u" "${s:$i:1}" >/dev/null 2>&1 || die "type: the simulator refused a key"
+      pause_s 0.12 type quiet; i=$((i+1))
     done
     st=0; n="$(YUKTI_FIELDS="$was" YUKTI_SENT="$e" ifields check)" || st=$?
-    [ "$st" -eq 4 ] && { sleep 0.5; st=0; n="$(YUKTI_FIELDS="$was" YUKTI_SENT="$e" ifields check)" || st=$?; }
+    [ "$st" -eq 4 ] && { pause_s 0.5 type-recheck; st=0; n="$(YUKTI_FIELDS="$was" YUKTI_SENT="$e" ifields check)" || st=$?; }
     case "$st" in
       0) [ "$try" = 1 ] || type_arrived "$try" "$shows" "$m"; return 0;;
       4) ;;
@@ -2738,7 +2772,7 @@ itype(){ paths; local s="$1" shows="${2:-}" e m=${#1} u was st try i n=0
     esac
     [ "$try" = 3 ] && break
     warn "type: attempt $try lost characters - clearing the field and typing again"
-    for ((i=0;i<n;i++)); do idb ui key --udid "$u" 42 >/dev/null 2>&1 || die "type: the simulator refused the delete key"; done
+    for ((i=0;i<n;i++)); do ttext idb ui key --udid "$u" 42 >/dev/null 2>&1 || die "type: the simulator refused the delete key"; done
   done
   type_lost "$n" "$shows" "$m"; }
 # The right edge of the field under a point, and what it holds. Both come out of
@@ -2793,12 +2827,12 @@ iclear(){ paths; local x="${1:?x}" y="${2:?y}" vb="${3:-clearText}" u out edge v
   [ "$st" -eq 0 ] || lookup_die "$st" "$vb: no element at $x,$y"
   IFS=$'\x1f' read -r edge kind val <<<"$out"
   [ "$kind" = field ] || die "$vb: the element at $x,$y is a $kind, not a text field"
-  idb ui tap --udid "$u" "$x" "$y" || die "$vb: the simulator refused the tap on the field"
-  sleep .4
+  timed tap idb idb ui tap --udid "$u" "$x" "$y" || die "$vb: the simulator refused the tap on the field"
+  pause_s .4 clear
   [ -n "$val" ] || { ok "$vb: the field was already empty"; return 0; }
-  idb ui tap --udid "$u" "$edge" "$y" || die "$vb: the simulator refused the tap at the end of the field"
-  sleep .3
-  for i in $(seq 1 ${#val}); do idb ui key --udid "$u" 42 >/dev/null 2>&1 || die "$vb: the simulator refused the delete key"; done
+  timed tap idb idb ui tap --udid "$u" "$edge" "$y" || die "$vb: the simulator refused the tap at the end of the field"
+  pause_s .3 clear
+  for i in $(seq 1 ${#val}); do ttext idb ui key --udid "$u" 42 >/dev/null 2>&1 || die "$vb: the simulator refused the delete key"; done
   out="$(ifield_probe "$x" "$y")" || lookup_die $? "$vb: no element at $x,$y any more"
   IFS=$'\x1f' read -r edge kind after <<<"$out"
   [ -n "$after" ] || { ok "$vb: field empty at $x,$y"; return 0; }
@@ -2806,19 +2840,21 @@ iclear(){ paths; local x="${1:?x}" y="${2:?y}" vb="${3:-clearText}" u out edge v
   # no placeholder: what is left is the placeholder, or text the deletes missed.
   # One digit tells them apart - it replaces a placeholder and is added to text -
   # and is deleted again before the field is judged.
-  idb ui text --udid "$u" 1 >/dev/null 2>&1 || die "$vb: the simulator refused a key"
-  sleep .3
+  ttext idb ui text --udid "$u" 1 >/dev/null 2>&1 || die "$vb: the simulator refused a key"
+  pause_s .3 clear
   out="$(ifield_probe "$x" "$y")" || lookup_die $? "$vb: no element at $x,$y any more"
   IFS=$'\x1f' read -r edge kind probe <<<"$out"
   [ "$probe" != "$after" ] || die "$vb: the field is not empty after ${#val} deletes, or shows a placeholder and took no digit to tell"
-  idb ui key --udid "$u" 42 >/dev/null 2>&1 || die "$vb: the simulator refused the delete key"
+  ttext idb ui key --udid "$u" 42 >/dev/null 2>&1 || die "$vb: the simulator refused the delete key"
   [ "$probe" = 1 ] || die "$vb: the field still holds text after ${#val} deletes"
-  sleep .3
+  pause_s .3 clear
   out="$(ifield_probe "$x" "$y")" || lookup_die $? "$vb: no element at $x,$y any more"
   IFS=$'\x1f' read -r edge kind probe <<<"$out"
   [ "$probe" = "$after" ] || die "$vb: the digit typed to tell a placeholder from text is still in the field"
   ok "$vb: field empty at $x,$y (it shows its placeholder)"; }
-clear_field(){ is_android && { aclear "$1" "$2" "${3:-}"; return; }; iclear "$1" "$2" "${3:-}"; }
+clear_field(){ local st; TXT_MS=0; TXT_N=0
+  if is_android; then aclear "$1" "$2" "${3:-}"; st=$?; text_note adb; else iclear "$1" "$2" "${3:-}"; st=$?; text_note idb; fi
+  return "$st"; }
 # One key, by name, on either platform. iOS has no Back key at all - saying so is
 # the whole point: a flow that asks for one on iOS is wrong about the platform,
 # and pressing nothing would let it believe otherwise.
@@ -2831,11 +2867,11 @@ press_key(){ local name="${1:-}" u
     paths; u="$(U)"
     case "$name" in
       back) die "pressKey 'back' is Android only - iOS has no Back key; tap the screen's own back control with tapText or tapId";;
-      home)   idb ui button HOME --udid "$u" || die "pressKey 'home': the simulator refused the button";;
-      enter)  idb ui key --udid "$u" 40 || die "pressKey 'enter': the simulator refused the key";;
-      escape) idb ui key --udid "$u" 41 || die "pressKey 'escape': the simulator refused the key";;
-      delete) idb ui key --udid "$u" 42 || die "pressKey 'delete': the simulator refused the key";;
-      tab)    idb ui key --udid "$u" 43 || die "pressKey 'tab': the simulator refused the key";;
+      home)   timed key idb idb ui button HOME --udid "$u" || die "pressKey 'home': the simulator refused the button";;
+      enter)  timed key idb idb ui key --udid "$u" 40 || die "pressKey 'enter': the simulator refused the key";;
+      escape) timed key idb idb ui key --udid "$u" 41 || die "pressKey 'escape': the simulator refused the key";;
+      delete) timed key idb idb ui key --udid "$u" 42 || die "pressKey 'delete': the simulator refused the key";;
+      tab)    timed key idb idb ui key --udid "$u" 43 || die "pressKey 'tab': the simulator refused the key";;
     esac
   fi
   ok "pressKey '$name'"; }
@@ -2972,7 +3008,7 @@ hide_keyboard(){ local st=0
 # answer stops the step.
 akb_gone(){ local who="$1" i st
   for i in 1 2 3 4; do
-    sleep 0.5
+    pause_s 0.5 keyboard
     st=0; akb_shown || st=$?
     if [ "$st" -eq 2 ]; then device_fault; die "$who: the device did not report its input method state"; fi
     [ "$st" -eq 1 ] && return 0
@@ -3019,9 +3055,9 @@ ikb_close(){ local who="$1" u geo x top dx dy tried="" skipped=""
   ikb_kb "$who" || { ok "$who: no keyboard was up any more"; return 0; }
   read -r x top dx dy <<<"$geo"
   if [ "$top" -gt 200 ]; then
-    idb ui swipe --udid "$u" "$x" $((top-150)) "$x" $((top-60)) --duration 0.3 >/dev/null 2>&1 \
+    timed swipe idb idb ui swipe --udid "$u" "$x" $((top-150)) "$x" $((top-60)) --duration 0.3 >/dev/null 2>&1 \
       || die "$who: the simulator refused the drag above the keyboard"
-    sleep 0.6
+    pause_s 0.6 keyboard
     ikb_kb "$who" || { ok "$who: keyboard closed (drag)"; return 0; }
     read -r x top dx dy <<<"$geo"
     tried="a drag above it"
@@ -3029,8 +3065,8 @@ ikb_close(){ local who="$1" u geo x top dx dy tried="" skipped=""
     skipped="a drag (the keyboard reaches up to y $top, with no room above it)"
   fi
   if [ "$dx" != "-" ]; then
-    idb ui tap --udid "$u" "$dx" "$dy" >/dev/null 2>&1 || die "$who: the simulator refused the tap on Done"
-    sleep 0.6
+    timed tap idb idb ui tap --udid "$u" "$dx" "$dy" >/dev/null 2>&1 || die "$who: the simulator refused the tap on Done"
+    pause_s 0.6 keyboard
     ikb_kb "$who" || { ok "$who: keyboard closed (Done above the keyboard - the app's own button, it may have acted)"; return 0; }
     tried="${tried:+$tried, }the Done button above it"
   else
@@ -3468,7 +3504,7 @@ turn_wheel(){ local n="$1" rows="$2" all cnt line cur first x1 y1 x2 y2 row dir=
     # and "changed" would count it as a row. Read twice more, then say so.
     if [ -z "${line#*$'\t'}" ]; then
       empty=$((empty+1)); [ "$empty" -lt 3 ] || die "turnWheel: wheel $n shows no value$([ "$i" -eq 0 ] || echo " after row $i of $k") - nothing to count the rows by"
-      sleep 0.5; continue
+      pause_s 0.5 wheel; continue
     fi
     empty=0
     if [ "$i" -eq 0 ]; then first="${line#*$'\t'}"
@@ -3665,15 +3701,15 @@ assert_not_id(){ local q="${1:-}" xy st=0
 read_blank(){ [ -n "${FLOW_REC:-}" ] || return 0
   if [ "$1" = 1 ]; then : > "$FLOW_REC.read-blank"; elif [ -e "$FLOW_REC.read-blank" ]; then rm -f "$FLOW_REC.read-blank"; fi 2>/dev/null || true; }
 poll_pause(){ local t0="$1" t="$2" ms p left why
-  if is_android || [ -z "${FLOW_REC:-}" ]; then sleep 0.5; return 0; fi
+  if is_android || [ -z "${FLOW_REC:-}" ]; then pause_s 0.5 poll quiet; return 0; fi
   ms="$(cat "$FLOW_REC.read-ms" 2>/dev/null || true)"; case "$ms" in ''|*[!0-9]*) ms=0;; esac
-  [ "$ms" -gt 1000 ] || [ -e "$FLOW_REC.read-blank" ] || { sleep 0.5; return 0; }
+  [ "$ms" -gt 1000 ] || [ -e "$FLOW_REC.read-blank" ] || { pause_s 0.5 poll quiet; return 0; }
   p=$ms; [ "$p" -ge 2000 ] || p=2000
   left=$(( (t - (SECONDS - t0)) * 1000 )); [ "$left" -ge 500 ] || left=500
   [ "$p" -le "$left" ] || p=$left
   why="took $ms ms"; [ ! -e "$FLOW_REC.read-blank" ] || why="$why and came back blank (no element with a size)"
   printf '  · next read in %d.%03d s: the last one %s\n' $((p / 1000)) $((p % 1000)) "$why" >&2
-  sleep "$((p / 1000)).$(printf '%03d' $((p % 1000)))"; }
+  pause_s "$((p / 1000)).$(printf '%03d' $((p % 1000)))" poll quiet; }
 wait_gone(){ local q="${1:-}" t="${2:-10}" m="${3:-exact}" mode="${4:-assert}" xy="" st=0 last="" readable=0 t0 el name label
   [ "$mode" = id ] && name=waitForNotId || name=waitForNotText
   [ -n "$q" ] || die "$name needs a non-empty value"
@@ -3693,7 +3729,7 @@ wait_gone(){ local q="${1:-}" t="${2:-10}" m="${3:-exact}" mode="${4:-assert}" x
   done
   [ "$readable" = 1 ] || die "$label FAILED after ${t}s waiting for '$q' to go: $(lookup_err "$st")"
   die "$label FAILED: '$q' still on the screen at $last after ${t}s"; }
-wait_s(){ sleep "${1:-2}"; }
+wait_s(){ pause_s "${1:-2}" wait; }
 # `wait` is a sleep, and a sleep is the wrong tool for a screen that loads its
 # content: too short and the flow goes red at random, too long and every run
 # pays for it, on every flow. scrollToText retries, but it SCROLLS between the
@@ -3909,11 +3945,11 @@ swipe_xy(){ local dur
   kb_before_swipe swipe || :
   if is_android; then apaths
     dur="$(awk -v a="$1" -v b="$2" -v c="$3" -v d="$4" 'BEGIN{t=int(sqrt((c-a)^2+(d-b)^2)*3/4); if(t<300)t=300; print t}')"
-    adb shell input swipe "$1" "$2" "$3" "$4" "$dur" || die "swipe: the device refused the swipe from $1,$2 to $3,$4"
+    timed swipe adb adb shell input swipe "$1" "$2" "$3" "$4" "$dur" || die "swipe: the device refused the swipe from $1,$2 to $3,$4"
     ok "swipe $1,$2 -> $3,$4 in $dur ms"
   else paths
     dur="$(iswipe_s "$1" "$2" "$3" "$4")" || exit 1
-    iswipe "$1" "$2" "$3" "$4" || die "swipe: idb refused the swipe from $1,$2 to $3,$4"
+    timed swipe idb iswipe "$1" "$2" "$3" "$4" || die "swipe: idb refused the swipe from $1,$2 to $3,$4"
     ok "swipe $1,$2 -> $3,$4 in ${dur} s"
   fi; }
 # swipe_step <x> <y> <toX> <toY> - the points as a flow file or the command line
@@ -3941,8 +3977,8 @@ scroll(){ local d="${1:-down}" w h
         local lo hi dur
         set -- $(screen_wh); w="${1:-$BASIS_W}"; h="${2:-$BASIS_H}"
         lo=$(( h * 30 / 100 )); hi=$(( h * 70 / 100 )); dur=$(( (hi - lo) * 3 / 4 ))
-        if [ "$d" = down ]; then adb shell input swipe $(( w / 2 )) "$hi" $(( w / 2 )) "$lo" "$dur"
-        else adb shell input swipe $(( w / 2 )) "$lo" $(( w / 2 )) "$hi" "$dur"; fi;;
+        if [ "$d" = down ]; then timed swipe adb adb shell input swipe $(( w / 2 )) "$hi" $(( w / 2 )) "$lo" "$dur"
+        else timed swipe adb adb shell input swipe $(( w / 2 )) "$lo" $(( w / 2 )) "$hi" "$dur"; fi;;
       left|right)
         local cy x1 x2 span aim ast=0
         # A dump that failed is not the same answer as a screen with nothing to
@@ -3967,8 +4003,8 @@ scroll(){ local d="${1:-down}" w h
           cy=$(( h / 2 )); x1=0; x2="$w"
         fi
         span=$(( x2 - x1 ))
-        if [ "$d" = left ]; then adb shell input swipe $(( x1 + span / 5 )) "$cy" $(( x2 - span / 5 )) "$cy" 300
-        else adb shell input swipe $(( x2 - span / 5 )) "$cy" $(( x1 + span / 5 )) "$cy" 300; fi;;
+        if [ "$d" = left ]; then timed swipe adb adb shell input swipe $(( x1 + span / 5 )) "$cy" $(( x2 - span / 5 )) "$cy" 300
+        else timed swipe adb adb shell input swipe $(( x2 - span / 5 )) "$cy" $(( x1 + span / 5 )) "$cy" 300; fi;;
     esac
     return
   fi
@@ -3987,12 +4023,12 @@ scroll(){ local d="${1:-down}" w h
       # 45% to 85%, the same 40% of the height as down (70% to 30%), which
       # already starts in the middle.
       lo=$(( h * 30 / 100 )); hi=$(( h * 70 / 100 ))
-      if [ "$d" = down ]; then iswipe $(( w / 2 )) "$hi" $(( w / 2 )) "$lo"
-      else iswipe $(( w / 2 )) $(( h * 45 / 100 )) $(( w / 2 )) $(( h * 85 / 100 )); fi;;
+      if [ "$d" = down ]; then timed swipe idb iswipe $(( w / 2 )) "$hi" $(( w / 2 )) "$lo"
+      else timed swipe idb iswipe $(( w / 2 )) $(( h * 45 / 100 )) $(( w / 2 )) $(( h * 85 / 100 )); fi;;
     left|right)
       set -- $(screen_wh); w="${1:-$BASIS_W}"; h="${2:-$BASIS_H}"
-      if [ "$d" = left ]; then iswipe $(( w / 5 )) $(( h / 2 )) $(( w * 4 / 5 )) $(( h / 2 ))
-      else iswipe $(( w * 4 / 5 )) $(( h / 2 )) $(( w / 5 )) $(( h / 2 )); fi;;
+      if [ "$d" = left ]; then timed swipe idb iswipe $(( w / 5 )) $(( h / 2 )) $(( w * 4 / 5 )) $(( h / 2 ))
+      else timed swipe idb iswipe $(( w * 4 / 5 )) $(( h / 2 )) $(( w / 5 )) $(( h / 2 )); fi;;
   esac; }
 # ── swipeId / swipeText: a swipe on an element, not on the screen (#82) ───────
 # A list row that hides its actions (delete, archive) shows them only after a
@@ -4083,9 +4119,9 @@ swipe_el(){ local q="${1:-}" mode="$2" d="${3:-}" verb what out st=0 v
     # The rule of the vertical scroll: 3 ms for every 4 pixels, here at least
     # 300 ms, so a short row is not flicked.
     local dur=$(( half * 2 * 3 / 4 )); [ "$dur" -ge 300 ] || dur=300
-    adb shell input swipe "$fx" "$fy" "$tx" "$ty" "$dur" || die "$verb: the device refused the swipe on '$q'"
+    timed swipe adb adb shell input swipe "$fx" "$fy" "$tx" "$ty" "$dur" || die "$verb: the device refused the swipe on '$q'"
   else paths
-    iswipe "$fx" "$fy" "$tx" "$ty" || die "$verb: idb refused the swipe on '$q'"
+    timed swipe idb iswipe "$fx" "$fy" "$tx" "$ty" || die "$verb: idb refused the swipe on '$q'"
   fi
   ok "swiped $what '$q' $d, $fx,$fy to $tx,$ty ($SWIPE_SHARE% of $((x2 - x1))x$((y2 - y1)))"; }
 # a11y reports FULL-CONTENT coords; taps need ON-SCREEN coords. Scroll a label into the viewport.
@@ -4380,6 +4416,9 @@ android=sys.argv[8]=="android"
 far=sys.argv[9]=="far"
 vert=d in ("up","down")
 raw=sys.stdin.read().strip()
+# The time of the parse itself (#213): from the tree in hand to the exit, not the read.
+import atexit as _ax, os as _os, time as _tm
+_ax.register(lambda t=_tm.time(), f=_os.environ.get("YUKTI_T_LOOKUP"): f and open(f, "a").write("%d\n" % ((_tm.time() - t) * 1000)))
 if not raw: sys.exit(1)   # the tree never arrived; the reader has said why
 lists=[]   # (box, sideways, rows) with rows = [(box, label, takes_gesture)]
 def ok_size(b):
@@ -4802,7 +4841,7 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
       # On the way back the lost seam stays: blind swipes go back as well, and
       # their eight are the search's last.
       flat=$(( ${flat:-0} + 1 )); prev=""; ctl=0; exp=""; SCROLL_N=$(( SCROLL_N + 1 ))
-      scroll "$nudge"; sleep 0.6
+      scroll "$nudge"; pause_s 0.6 scroll
       [ "$flat" -ge "$SCROLL_TRIES_BLIND" ] && break
       continue
     fi
@@ -4826,7 +4865,7 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
         [ -n "$end0" ] || end0=$SECONDS
         # SECONDS counts whole seconds, so -gt: the wait is at least `grow`.
         [ $(( SECONDS - end0 )) -gt "$grow" ] && { ended=1; break; }
-        tw="$tn"; sleep 1
+        tw="$tn"; pause_s 1 grow
       fi
       ctl=1; exp=""; SWIPE_FAR=""; swipe_pts "$9" "${10}" "${11}" "${12}" "${13}"
     else
@@ -4835,7 +4874,7 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
       # idb let go at speed, and a list running on after them is expected.
       exp=""; [ "$SWIPED_BY" = helper ] && exp="${14}"
     fi
-    [ "$SWIPED_BY" = helper ] || sleep 0.6; done
+    [ "$SWIPED_BY" = helper ] || pause_s 0.6 scroll; done
   if [ -n "$ended" ]; then
     # The read that saw the end is also the last lookup: the element in it is
     # where it is going to stay.
@@ -4905,7 +4944,8 @@ helper_swipes(){ local d; d="$(run_dir)"
   is_android && [ "${YUKTI_HELPER:-1}" != 0 ] && [ -n "$d" ] && [ ! -e "$d/helper-off" ] \
     && [ ! -e "$d/gesture-off" ] \
     && [ -s "$d/helper-session" ] && [ -s "$d/helper-port" ]; }
-swipe_note(){ printf '  · swipe %s %d ms%s\n' "$1" $(( ($(us_of "$(now)") - $(us_of "$2")) / 1000 )) "${3:-}" >&2; }
+swipe_note(){ local ms; ms=$(( ($(us_of "$(now)") - $(us_of "$2")) / 1000 ))
+  printf '  · swipe %s %d ms%s\n' "$1" "$ms" "${3:-}" >&2; time_add swipe "$ms"; }
 swipe_pts(){ local t0 rc=0 why=""; t0="$(now)"; SWIPED_BY=adb
   if is_android; then
     if helper_swipes; then
@@ -5476,6 +5516,20 @@ elif int(num(st)) != 0:
                  '    </testcase>' % (quoteattr(stem), tag, quoteattr(msg), kind))
 
 skips = sum(1 for s in steps if s["skip"])
+# Where the flow's time went (#213): the leaves the engine counted beside the
+# record (read_note, tnote, ttext, pause_s, swipe_note, the lookups' own clock),
+# and "other" - what is left of the flow's time: the connect of idb, the start
+# of a tool, the engine's own work between commands. A kind with nothing in it
+# is 0, so a reader finds every property on every flow.
+def ms_of(kind):
+    return sum(int(l) for l in read(rec + ".t-" + kind).split() if l.isdigit())
+tk = dict((k, ms_of(k)) for k in ("read", "tap", "swipe", "key", "text", "point", "lookup", "pause"))
+act = tk["tap"] + tk["swipe"] + tk["key"] + tk["text"]
+whole = int(max(0.0, num(t1) - num(t0)) * 1000)
+times = [("read", tk["read"]), ("action", act), ("point", tk["point"]), ("lookup", tk["lookup"]), ("pause", tk["pause"])]
+times.append(("other", max(0, whole - sum(v for _, v in times))))
+notes.append("time by kind: read %d ms, action %d ms (tap %d, swipe %d, key %d, text %d), point %d ms, lookup %d ms, pause %d ms, other %d ms, of %d ms"
+             % (tk["read"], act, tk["tap"], tk["swipe"], tk["key"], tk["text"], tk["point"], tk["lookup"], tk["pause"], times[-1][1], whole))
 red = int(num(st)) != 0 or failing is not None
 # The flow's own outcome (#55), for a reader that counts flows rather than
 # steps: passed, failed, or skipped with the reason that cut it short -
@@ -5500,6 +5554,7 @@ out = [
     # Negative checks that passed on a root-only tree (#201, step 1).
     ['      <property name="root-only-passes" value="%d"/>' % int(os.environ.get("YUKTI_ROOT_ONLY_N") or 0)]
     if (os.environ.get("YUKTI_ROOT_ONLY_N") or "0") != "0" else []) + [
+    '      <property name="time-%s" value="%d"/>' % kv for kv in times] + [
     '    </properties>',
 ]
 out.extend(cases)
@@ -5526,7 +5581,7 @@ PY
     warn "could not write the results file to '$RESULTS_DIR'"
   fi
   [ "$ro_n" = 0 ] || say "negative checks passed on a root-only tree: $ro_n (#201)"
-  rm -f "$FLOW_REC" "$FLOW_REC.root-only" "$FLOW_REC.acted" "$FLOW_REC.launched" "$FLOW_REC.blank-relaunched" "$FLOW_REC.blank-said" "$FLOW_REC.threads" "$FLOW_REC.threads-pids" "$FLOW_REC.read-ms" "$FLOW_REC.read-blank" "$FLOW_CUR" "$FLOW_ERR" "$FLOW_ERR.kind" "$FLOW_ERR.teardown" "$FLOW_TREE" "$FLOW_TREE.step"; FLOW_REC=""
+  rm -f "$FLOW_REC" "$FLOW_REC.root-only" "$FLOW_REC.acted" "$FLOW_REC.launched" "$FLOW_REC.blank-relaunched" "$FLOW_REC.blank-said" "$FLOW_REC.threads" "$FLOW_REC.threads-pids" "$FLOW_REC.read-ms" "$FLOW_REC.read-blank" "$FLOW_REC".t-* "$FLOW_CUR" "$FLOW_ERR" "$FLOW_ERR.kind" "$FLOW_ERR.teardown" "$FLOW_TREE" "$FLOW_TREE.step"; FLOW_REC=""; unset YUKTI_T_LOOKUP
   return 0
 }
 
@@ -5940,7 +5995,7 @@ flow(){
   else
     say "running flow: $f"
     FLOW_REC="$(mktemp)"; FLOW_CUR="$(mktemp)"; FLOW_ERR="$(mktemp)"; FLOW_TREE="$(mktemp)"; FLOW_T0="$(now)"
-    export YUKTI_STEP_ERR="$FLOW_ERR" YUKTI_LAST_TREE="$FLOW_TREE"
+    export YUKTI_STEP_ERR="$FLOW_ERR" YUKTI_LAST_TREE="$FLOW_TREE" YUKTI_T_LOOKUP="$FLOW_REC.t-lookup"
     # Nothing ran, so nothing is reported: a JUnit file written by --check would
     # say a flow passed on a machine that never had a device.
     # The teardown goes first: it runs whatever the outcome, and what it says
