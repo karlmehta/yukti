@@ -3727,6 +3727,7 @@ wait_s(){ sleep "${1:-2}"; }
 # there yet", and the timeout says how many there were.
 wait_for(){ local q="${1:-}" t="${2:-10}" m="${3:-exact}" mode="${4:-assert}" opt="${5:-}" in="${6:-}" want="${7:-}" idx="${8:-}" xy readable=1 lst=1 nosc=0 t0 el label why="" msg miss="" many=""
   [ -n "$q" ] || die "waitFor needs a non-empty value"
+  case "$mode $q" in "id "*"$IDS_SEP"*) wait_for_any "$q" "$t" "$opt"; return;; esac
   case " $want " in *" expanded="*) local AUI_ACTIONS=1;; esac
   case "$t" in ''|*[!0-9]*|0) die "waitFor: timeout must be a whole number of seconds greater than zero, got '$t'";; esac
   case "$m" in exact|contains) ;; *) die "waitFor: unknown match '$m' - use exact or contains";; esac
@@ -3780,6 +3781,74 @@ wait_for(){ local q="${1:-}" t="${2:-10}" m="${3:-exact}" mode="${4:-assert}" op
   fi
   [ -z "$many" ] || why="$(index_miss "$idx" "$many" "$([ "$mode" = id ] && printf "id '%s'" "$q" || printf "'%s'" "$q")${in:+ in the element with id '$in'}")"
   msg="'$q' not on screen after ${t}s${why:+ - $why}"
+  if [ "$opt" = optional ]; then
+    FLOW_OPT_MISS="$msg"; skipped "$label: $msg - optional, the flow goes on"; return 0
+  fi
+  die "$label FAILED: $msg"; }
+# A wait for the first of several ids (#215): "value": ["tab-today", "email-input"]
+# ends on whichever comes first - the tabs of a session that is still signed in,
+# or the sign-in screen of one that is not. Without it a flow waited for one of
+# the two and paid the whole timeout whenever the app came up on the other.
+#
+# The builder hands the ids over in one field, separated by IDS_SEP; nothing
+# else reaches here with that character (it refuses it in an id). Each poll
+# reads the screen once and looks every id up in that one tree, in the order
+# written: N ids are one read, not N, and when two are on the same screen the
+# first in the list wins - the order is the priority. The read goes through `ui`,
+# so the pause between polls, the blank-tree relaunch and the read lines work as
+# they do for one id.
+#
+# The rest is the one-id wait's rules, said of every id: an unreadable screen is
+# not "not there yet", and a timeout that ended on one stops the flow, optional
+# or not; a timeout names, from one more read, where each id ended - not in the
+# tree, at zero size, outside the screen - and an id that arrived on the screen
+# by that read passes the step after all. The id that ended the wait goes to the
+# step's record in FLOW_FOUND, so the report names it, not only the console.
+# No index, "in" or state with a list: which of the ids they would be about is
+# not said, and the builder refuses them.
+ids_said(){ local rest="$1" out="" id
+  while :; do id="${rest%%"$IDS_SEP"*}"; out="${out:+$out or }'$id'"
+    [ "$id" != "$rest" ] || break; rest="${rest#*"$IDS_SEP"}"; done
+  printf '%s' "$out"; }
+wait_for_any(){ local q="$1" t="${2:-10}" opt="${3:-}" rest id ids=() names xy st lst=1 readable=1 t0 el label="waitFor id" why="" w msg
+  case "$t" in ''|*[!0-9]*|0) die "waitFor: timeout must be a whole number of seconds greater than zero, got '$t'";; esac
+  rest="$q"; while :; do id="${rest%%"$IDS_SEP"*}"; ids+=("$id"); [ "$id" != "$rest" ] || break; rest="${rest#*"$IDS_SEP"}"; done
+  names="$(ids_said "$q")"
+  say "$label: up to ${t}s for $names, the first of them to come"
+  t0=$SECONDS
+  while :; do
+    xy=""; HELD_TREE=""
+    if HELD_TREE="$(ui)"; then readable=1
+      for id in "${ids[@]}"; do
+        st=0; xy="$(find_el "$id" id exact)" || st=$?
+        # 5 without an index is "no match" (the Android path answers "0 0").
+        case "$st" in 0) [ -z "$xy" ] || break;; 5) ;; *) readable=0; lst=$st; break;; esac
+        xy=""
+      done
+    else readable=0; lst=1; fi
+    HELD_TREE=""
+    if [ "$readable" = 1 ] && [ -n "$xy" ]; then
+      el=$((SECONDS - t0)); FLOW_FOUND="$id"; ok "$label: '$id' (of $names) on screen at $xy after ${el}s"; return 0
+    fi
+    [ $((SECONDS - t0)) -lt "$t" ] || break
+    poll_pause "$t0" "$t"
+  done
+  [ "$readable" = 1 ] || die "$label FAILED after ${t}s waiting for $names: $(lookup_err "$lst")"
+  HELD_TREE="$(ui)" || { HELD_TREE=""; die "$label FAILED after ${t}s waiting for $names: $(lookup_err 1)"; }
+  for id in "${ids[@]}"; do
+    st=0; xy="$(find_el "$id" id exact why)" || st=$?
+    case "$st" in 0|5) ;; *) HELD_TREE=""; die "$label FAILED after ${t}s waiting for $names: $(lookup_err "$st")";; esac
+    case "$xy" in
+      on\ *)   HELD_TREE=""; el=$((SECONDS - t0)); FLOW_FOUND="$id"
+               ok "$label: '$id' (of $names) on screen at ${xy#on } after ${el}s"; return 0;;
+      zero\ *) set -- $xy; w="at zero size [$2,$3][$4,$5]";;
+      off\ *)  set -- $xy; w="outside the screen at [$2,$3][$4,$5]";;
+      *)       w="not in the tree";;
+    esac
+    why="${why:+$why, }'$id' $w"
+  done
+  HELD_TREE=""
+  msg="$names not on screen after ${t}s - $why"
   if [ "$opt" = optional ]; then
     FLOW_OPT_MISS="$msg"; skipped "$label: $msg - optional, the flow goes on"; return 0
   fi
@@ -5715,7 +5784,8 @@ fixture_step(){ local out st=0
 #            assertBox[box]|assertBoxId[box]|turnWheel[wheel]|swipeId[direction]|swipeText[direction]
 #            any step, and an include, may carry "when": {visible|notVisible|
 #            visibleId|notVisibleId|zeroSizeId|platform} - all of them have to hold;
-#            waitForId may carry "optional": true - a timeout skips it instead
+#            waitForId may carry "optional": true - a timeout skips it instead;
+#            its "value" may be a list of ids - the first of them to come ends the wait
 #
 # The same names the dispatcher inside flow() knows, as a list a check can read.
 # The dispatcher cannot answer "do you know this name?" without running the
@@ -5751,6 +5821,9 @@ fixture_step(){ local out st=0
 # guide: a condition is stricter than tapText, so it can skip a step tapText
 # would have found - and the skip is never silent.
 COND_KV=$'\x1d'; COND_SEP=$'\x1e'
+# The ids of a waitForId that waits for the first of several (#215), in its one
+# value field: the builder joins them with this and refuses it inside an id.
+IDS_SEP=$'\x1e'
 # One read for a run of conditions (#172). On iOS every lookup used to read the
 # screen again, at 5-6 s a read on a CI simulator, and a block that dismisses a
 # few optional dialogs is twenty guarded steps that mostly do not run. The read
@@ -5817,6 +5890,10 @@ FLOW_VERBS="launch stopApp clearState background foreground relaunch openUrl set
 # after it - they say so on the console, and they land in the report as `skipped`
 # with the condition that switched them off. A nested guard inside the group is
 # not a step and takes no number: it is skipped together with its group.
+# A step's value as the report and the record show it: on one line, and a list
+# of ids (#215) as the words the console uses - the separator between them is a
+# control character, which XML 1.0 does not allow even escaped.
+step_said(){ case "$1 $2" in "waitForId "*"$IDS_SEP"*) ids_said "$2";; *) printf '%s' "${2//[$'\n\r']/ }";; esac; }
 flow_skip(){ local n="${1:-1}" why="$2" i=0 d v xx yy mm tt dd ee ss si wc ws bx tl op t
   why="${why//[$'\n\r']/ }"
   while [ "$i" -lt "$n" ] && IFS=$'\x1f' read -r -d '' d v xx yy mm tt dd ee ss si wc ws bx tl op <&3; do
@@ -5824,7 +5901,7 @@ flow_skip(){ local n="${1:-1}" why="$2" i=0 d v xx yy mm tt dd ee ss si wc ws bx
     if [ "$d" = "__when" ]; then continue; fi
     FLOW_IDX=$((FLOW_IDX+1)); t="$(now)"
     skipped "step $FLOW_IDX '$d'${tl:+ \"$tl\"} skipped: $why"
-    printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$FLOW_IDX" "$d" "${v//[$'\n\r']/ }" "$t" "$t" "" "$why" "${ss//[$'\n\r']/ }" "$tl" "${FLOW_SKIP_KIND:-}" >> "$FLOW_REC"
+    printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$FLOW_IDX" "$d" "$(step_said "$d" "$v")" "$t" "$t" "" "$why" "${ss//[$'\n\r']/ }" "$tl" "${FLOW_SKIP_KIND:-}" >> "$FLOW_REC"
   done; }
 flow(){
   FLOW_CUT=""
@@ -6084,6 +6161,45 @@ def optional_of(step, at):
     if not isinstance(o, bool):
         fail('%s: "optional" is true or false, got %s' % (at, json.dumps(o)))
     return "1" if o else ""
+
+# waitForId takes a list of ids in "value" and waits for the first of them to come
+# (#215): ["tab-today", "email-input"] is "the tabs or the sign-in screen". The
+# list is checked here, before the loop that writes the fields - that loop turns
+# whatever it gets into text, and a list used to become "['a', 'b']", an id no
+# screen has, on any step. The order is the priority when two are on one screen.
+# One id in a list is that id. The ids travel in the one value field, joined by
+# CSEP; an id that holds it, or any separator, is refused. "index", "in" and a
+# state would have to say which of the ids they are about, so they are refused
+# next to a list.
+def ids_of(step, at, scope, src):
+    verb, v = step.get("do", ""), step.get("value")
+    if not isinstance(v, list):
+        if verb == "waitForId" and isinstance(v, str) and any(ch in v for ch in (KV, CSEP)):
+            fail('%s: "value" contains a character the runner separates ids with' % at)
+        return None
+    if verb != "waitForId":
+        fail('%s: "value" is a list - only waitForId takes one, a list of ids to '
+             'wait for the first of; step \'%s\' takes one value' % (at, verb))
+    if not v:
+        fail('%s: "value" is an empty list - name the ids to wait for' % at)
+    for k in ("index", "in") + STATE_KEYS:
+        if k in step:
+            fail('%s: "%s" does not go with a list of ids - it would not say which '
+                 'of them it is about; wait for one id to use it' % (at, k))
+    out = []
+    for x in v:
+        if not isinstance(x, str):
+            fail('%s: "value" lists ids as text, got %s' % (at, json.dumps(x)))
+        x = fill(x, scope, at, bool(src))
+        if not x.strip():
+            fail('%s: "value" has an empty id in its list' % at)
+        if any(ch in x for ch in (SEP, END, KV, CSEP)):
+            fail("%s: id '%s' contains a character the runner separates fields "
+                 "or ids with" % (at, x.replace(CSEP, " ").replace(KV, " ")))
+        if x in out:
+            fail("%s: \"value\" names '%s' twice" % (at, x))
+        out.append(x)
+    return CSEP.join(out)
 
 def in_of(step, at, scope, src):
     if "in" not in step: return ""
@@ -6452,7 +6568,10 @@ def build(path, shown, src, scope, chain, depth, pre=""):
             if cond: recs.insert(pos, guard(cond, len(recs) - pos, src, idx))
             continue
         fields = []
+        ids = ids_of(step, at, scope, src)
         for key in KEYS:
+            if key == "value" and ids is not None:
+                fields.append(ids); continue
             v = step.get(key, "")
             if v is None:
                 fail('%s: "%s" is null - remove the key or give it a value'
@@ -6610,7 +6729,7 @@ PY
       else export YUKTI_STEP_SRC=""; fi
       # setPermission is recorded with its state: the report tells a grant,
       # which leaves the app running, from a revoke, which stops it.
-      rval="${val//[$'\n\r']/ }"; [ "$do_" = setPermission ] && rval="$rval ${stt#state=}"
+      rval="$(step_said "$do_" "$val")"; [ "$do_" = setPermission ] && rval="$rval ${stt#state=}"
       if [ "$chk" = 0 ]; then
         printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$FLOW_IDX" "$do_" "$rval" "$FLOW_S0" "${src//[$'\n\r']/ }" "$ttl" > "$FLOW_CUR"
         : > "$FLOW_ERR"; rm -f "$FLOW_ERR.kind"
@@ -6657,7 +6776,7 @@ PY
       # A step with a title says so before it runs: the lines the step prints
       # itself name what it touched, the title names what it was for.
       [ -z "$ttl" ] || say "step $FLOW_IDX '$do_' \"$ttl\""
-      FLOW_OPT_MISS=""
+      FLOW_OPT_MISS=""; FLOW_FOUND=""
       # The flow acts from here on (#191): a blank tree is no longer relaunched
       # away (ios_unstick). Waits, checks and screenshots read the screen; a
       # fixture and a permission do not touch it.
@@ -6753,6 +6872,8 @@ PY
       # was an optional wait that ended without its element: then the seventh
       # holds what the wait found and the tenth says it was that kind of skip.
       # The ninth is the step's title, empty when it has none.
+      # A wait for the first of several ids says which one ended it (#215).
+      [ -z "$FLOW_FOUND" ] || rval="$rval -> '$FLOW_FOUND'"
       printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$FLOW_IDX" "$do_" "$rval" "$FLOW_S0" "$(now)" "$FLOW_ART" "${FLOW_OPT_MISS//[$'\n\r']/ }" "${src//[$'\n\r']/ }" "$ttl" "${FLOW_OPT_MISS:+optional}" >> "$FLOW_REC"
   done
   exec 3<&-
@@ -6914,6 +7035,10 @@ ${_yk_B}yukti v$YUKTI_VERSION${_yk_R} — YUKTI — smart mobile-app QA automati
               waitFor polls for an element and fails on timeout ("timeout": seconds, default 10); it never scrolls.
               waitForId names on timeout which case it ended in: not in the tree, at zero size, or outside the screen;
               "optional": true on it skips the step on timeout instead of failing the flow, with those words
+              waitForId takes a list of ids too, "value": ["tab-today","email-input"]: the first of them on the screen
+              ends the wait, and the line and the report name it; one read of the screen a poll for all of them, and
+              with two on one screen the first in the list wins. A timeout names where each id ended. No "index",
+              "in" or state with a list
               tap and clearText take "x" and "y" as pixels (200), scaled from the recording screen, or a share of the
               screen ("50%"), taken of the screen the run is on and never scaled; swipe takes "x", "y", "toX", "toY"
               the same way and moves at the speed scroll does, with a set duration on both platforms

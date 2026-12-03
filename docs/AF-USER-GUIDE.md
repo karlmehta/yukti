@@ -145,6 +145,7 @@ A flow is `{ "name": "...", "steps": [ ... ] }`. Common step verbs:
 | `{"do":"turnWheel","wheel":2,"value":-1}` | turn the second wheel of a wheel picker (iOS date picker, `NumberPicker`) one row up; minus is up, plus is down, the wheel is read after every row. Check the date on the field after the picker closes |
 | `{"do":"swipeId","value":"row-invoice","direction":"left"}` | swipe across one element to show what it hides - a list row's delete button. `"direction"` is where the finger goes, so `left` shows actions on the right of the row; that is the other way round from `scroll`, whose direction names what comes into view. The stroke is 60% of the element's width (of its height for `up` and `down`), centred on it, so it starts and ends inside; only the part on the screen counts, and `YUKTI_SWIPE_SHARE` (1 to 90) changes the share. A stroke too short to read as a swipe (under 48 px on Android, 20 pt on iOS) fails the step instead of tapping the element. `swipeText` does the same for an element found by its text - often the label inside a row rather than the row, so for a row use `swipeId` on its container. On iOS a control with an id of its own under the start point (a chevron, a "more" button) fails the step as covered. Neither scrolls: put a `scrollToText` in front for a row below the fold. A miss reads like `tapId` / `tapText`. On iOS a long swipe can perform the first action at once, and 60% has not been measured there yet |
 | `{"do":"waitForId","value":"chat-button","timeout":20,"optional":true}` | the same wait, but a timeout skips the step instead of failing the flow, with the same words |
+| `{"do":"waitForId","value":["tab-today","email-input"],"timeout":20}` | wait for whichever of these ids comes first - here the tabs of a session still signed in, or the sign-in screen. The line and the report name the one that came (`waitForId 'tab-today' or 'email-input' -> 'tab-today'`); with two on one screen the first in the list wins. One read of the screen a poll for all of them. A timeout says where each id ended; `"optional"` works as for one id; `"index"`, `"in"` and a state do not go with a list |
 | `{"do":"scroll","value":"down"}` | one swipe: `up`, `down`, `left` or `right` |
 | `{"do":"wait","value":3}` / `{"do":"dismiss"}` | sleep a fixed time (prefer `waitFor`) / dismiss a modal |
 | `{"do":"tap","x":201,"y":812}` | tap raw coordinates (last resort — brittle); recorded pixels are scaled from the screen they were recorded on |
@@ -353,6 +354,16 @@ nothing when the element behaves:
 { "do": "include", "value": "blocks/remount.json", "when": { "zeroSizeId": "chat-button" } },
 { "do": "waitForId", "value": "chat-button", "timeout": 40 },
 { "do": "tapId", "value": "chat-button" }
+```
+
+A screen that may come up as one of two - the tabs, or the sign-in screen after
+a session ran out - is one wait with a list of ids, not two waits where the
+first pays its whole timeout whenever the app comes up on the other. A `when`
+after it says which one it was:
+
+```json
+{ "do": "waitForId", "value": ["tab-today", "email-input"], "timeout": 30 },
+{ "do": "include", "value": "blocks/login.json", "when": { "visibleId": "email-input" } }
 ```
 
 ### Reaching something that is not below

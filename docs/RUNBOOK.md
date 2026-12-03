@@ -176,7 +176,7 @@ breaks several steps later on an assert about something unrelated.
 
 ## Add a test case
 
-Flows are JSON in `flows/`. Steps: `wait`, `waitFor`, `waitForId`,
+Flows are JSON in `flows/`. Steps: `wait`, `waitFor`, `waitForId` (one id, or a list: the first to come),
 `waitForNotText`, `waitForNotId`, `screenshot`,
 `tap {x,y}`, `tapText`, `optionalTapText`, `tapId`, `type`, `clearText {x,y}`,
 `clearTextId`, `pressKey`, `hideKeyboard`, `scroll`, `swipe {x,y,toX,toY}`, `scrollToText`, `scrollToId`,
