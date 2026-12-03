@@ -2912,17 +2912,18 @@ gestures_are 2; gesture_line 1 540 1500 540 700; gesture_line 2 540 1900 540 300
 verdict; helper_done
 
 # The list did not move, and the element - its last row - is gone: moved 0, not
-# the same words as a list that went a screen (review of #196 PR 1).
+# the same words as a list that went a screen (review of #196 PR 1). Rows 5 px
+# off are the rounding of a dump, not a move.
 lrow(){ printf '<android.widget.TextView index="0" package="com.example" class="android.widget.TextView" text="%s" resource-id="" scrollable="false" bounds="[40,%d][1040,%d]" displayed="true" />' "$1" $(( $2 - 50 )) $(( $2 + 50 )); }
 lbox(){ printf '<android.widget.ScrollView index="0" package="com.example" class="android.widget.ScrollView" text="" resource-id="com.example:id/list" scrollable="true" bounds="[0,200][1080,2200]" displayed="true">%s</android.widget.ScrollView>' "$*"; }
 helper_case scroll-lost-note-still
 : > "$case_dir/adb/running"
 helper_screen "$case_dir/adb/helper-1.xml" "$(lbox "$(lrow Top 300)" "$(lrow Mid 1100)" "$(lrow Target 1900)")"
-helper_screen "$case_dir/adb/helper-2.xml" "$(lbox "$(lrow Top 300)" "$(lrow Mid 1100)")"
+helper_screen "$case_dir/adb/helper-2.xml" "$(lbox "$(lrow Top 305)" "$(lrow Mid 1105)")"
 flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
 run_helper flow "$case_dir/flow.json"
 begin "lost: a list that did not move says moved 0"
-status_is 1; lost_line_is "540 1900" "300..1900 -> 300..1100, moved 0 (2 rows in both reads)"
+status_is 1; lost_line_is "540 1900" "300..1900 -> 305..1105, moved 0 (2 rows in both reads)"
 verdict; helper_done
 
 # The same first and last row after the swipe, moved a little.
@@ -3058,7 +3059,7 @@ tree "$case_dir/idb/desc-2.json" "$(iel Application application App 0 0 402 874)
 flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
 run_ios "$case_dir/flow.json"
 begin "lost: a blind swipe that moved the content under a header that stayed says the move, not 0"
-status_is 1; has out.txt "; screen rows "; has out.txt ", moved -350 (1 row), 2 rows did not move"
+status_is 1; count_is out.txt "· target lost after a blind swipe - it was at 170 4587, screen 402 x 874; no list in the read before the swipe; screen rows 200..720 -> 200..770, moved -350 (1 row), 2 rows did not move" 1
 verdict
 
 # Lost on the last of the eight blind swipes: the lookup after the loop says it,
