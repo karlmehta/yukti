@@ -4746,7 +4746,9 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
       # Found on the way back: the way back is over, and where to swipe now is
       # decided by where the element is, as always.
       [ -z "$lost$above$gone" ] || { lost=""; above=""; gone=""; exp=""; prev=""; ctl=0; end0=""; }
-      dmode=off
+      # Seen: no swipe of a screen from here to the end of the step (#196) - one
+      # could carry it past the band again, also after a blind swipe lost it.
+      dmode=off; nofar=1
       # The coordinate that decides is the one the swipe moves.
       case "$dir" in up|down) c="${xy##* }";; *) c="${xy%% *}";; esac
       seen="$xy"

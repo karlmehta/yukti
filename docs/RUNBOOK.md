@@ -859,7 +859,8 @@ target lost again after 2 ways back - the search stops`) and fails with
 `came into view ... and the swipes took it out of view again`. After a blind
 swipe there is no way back: no list to go back in, and an element far below the
 screen was never on its way into the band.
-Searching up, left or right, without the helper and on iOS is as it was.
+Apart from the way back, searching up, left or right, without the helper and
+on iOS is as it was.
 Without the helper, and on iOS, a swipe lets go at the speed it moved and the
 list runs on a little, so the swipe stays at 40%. Each swipe prints how it went
 and what it cost (`· swipe helper 1300 ms 540,1800 -> 540,600`, with where the

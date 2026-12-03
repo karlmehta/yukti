@@ -3023,7 +3023,7 @@ helper_screen "$case_dir/adb/helper-2.xml" "$(lrow B 600)$(lrow C 1000)"
 flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
 run_helper flow "$case_dir/flow.json"
 begin "lost: on Android an element lost after a blind swipe is said with the rows of the whole screen"
-status_is 1; count_is out.txt "· target lost after a blind swipe - it was at 540 2150, screen 1080 x 2400; no list in the read before the swipe; screen rows 600..2150 -> 600..1000, moved -400 (1 row in both reads)" 1
+status_is 1; count_is out.txt "going back" 0; count_is out.txt "· target lost after a blind swipe - it was at 540 2150, screen 1080 x 2400; no list in the read before the swipe; screen rows 600..2150 -> 600..1000, moved -400 (1 row in both reads)" 1
 verdict; helper_done
 
 # iOS, a list in the tree: the rows are the elements whose centre is in it.
@@ -3147,7 +3147,77 @@ run_ios "$case_dir/flow.json"
 begin "back: on iOS an element lost from a list is searched for against the swipe"
 status_is 0; count_is out.txt "· going back up, against the swipe that lost the target (1 of 2)" 1
 count_is idb/log "ui swipe" 2
+has idb/log "170 420 170 716"
 verdict
+
+hbox(){ printf '<android.widget.HorizontalScrollView index="0" package="com.example" class="android.widget.HorizontalScrollView" text="" resource-id="com.example:id/row" scrollable="true" bounds="[0,800][1080,1100]" displayed="true">%s</android.widget.HorizontalScrollView>' "$*"; }
+htile(){ printf '<android.widget.TextView index="0" package="com.example" class="android.widget.TextView" text="%s" resource-id="" scrollable="false" bounds="[%d,900][%d,1000]" displayed="true" />' "$1" $(( $2 - 100 )) $(( $2 + 100 )); }
+
+# Sideways the way back is the same: lost after a swipe right, back left.
+helper_case scroll-back-sideways
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(hbox "$(htile A 108)" "$(htile B 324)" "$(htile Target 972)")"
+helper_screen "$case_dir/adb/helper-2.xml" "$(hbox "$(htile C 108)" "$(htile D 324)")"
+helper_screen "$case_dir/adb/helper-3.xml" "$(hbox "$(htile Target 540)" "$(htile E 756)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "direction": "right", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "back: sideways, an element lost after a swipe right is searched for left"
+status_is 0; count_is out.txt "· going back left, against the swipe that lost the target (1 of 2)" 1
+"$PY3" - "$case_dir/adb/actions" <<'PY' || no "gesture 2 does not go back (finger left to right)"
+import json, sys
+l = open(sys.argv[1]).read().splitlines()
+g = lambda n: [x for x in json.loads(l[n])["actions"][0]["actions"] if x["type"] == "pointerMove"]
+assert len(l) == 2
+assert g(0)[0]["x"] > g(0)[-1]["x"] and g(1)[0]["x"] < g(1)[-1]["x"]
+PY
+verdict; helper_done
+
+# An element in the tree below the screen (y 1477 of 874) was never on its way
+# into the band: lost, it has no way back.
+ios_case scroll-back-ios-below
+tree "$case_dir/idb/desc-1.json" "$(ielf ScrollView "scroll view" "" 0 100 402 770)" "$(ielf StaticText text Top 20 130 300 40)" \
+  "$(ielf StaticText text Mid 20 400 300 40)" "$(ielf StaticText text Target 20 1457 300 40)"
+tree "$case_dir/idb/desc-2.json" "$(ielf ScrollView "scroll view" "" 0 100 402 770)" "$(ielf StaticText text Top 20 130 300 40)" \
+  "$(ielf StaticText text Mid 20 400 300 40)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
+run_ios "$case_dir/flow.json"
+begin "back: an element seen below the screen and lost has no way back"
+status_is 1; count_is out.txt "going back" 0
+verdict
+
+# Seen in a read with no list and lost after the blind swipe; the next read has
+# a list. No way back, and still no swipe of a screen: it was seen.
+helper_case scroll-back-blind-then-list
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(lrow A 600)$(lrow B 1000)$(lrow Target 2150)"
+helper_screen "$case_dir/adb/helper-2.xml" "$(hlist @5)"
+helper_screen "$case_dir/adb/helper-3.xml" "$(hlist @13)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "back: seen, lost after a blind swipe, then a list - no swipe of a screen"
+status_is 1
+"$PY3" - "$case_dir/adb/actions" <<'PY' || no "a swipe longer than two fifths after the element was seen"
+import json, sys
+for line in open(sys.argv[1]).read().splitlines():
+    a = [x for x in json.loads(line)["actions"][0]["actions"] if x["type"] == "pointerMove"]
+    if abs(a[0]["y"] - a[-1]["y"]) > 800: sys.exit(1)
+PY
+verdict; helper_done
+
+# The way back itself runs past the gesture: the read after it shares no row
+# with the read before. That is not the turn of #117 - the search is already
+# going back.
+helper_case scroll-back-past-gesture
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(hlist @21 Target 1900)"
+helper_screen "$case_dir/adb/helper-2.xml" "$(hlist @25)"
+helper_screen "$case_dir/adb/helper-3.xml" "$(hlist @5)"
+helper_screen "$case_dir/adb/helper-4.xml" "$(hlist @1)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "back: a way back that runs past the gesture is not turned by the seam (#117)"
+status_is 1; count_is out.txt "went past the gesture" 0
+verdict; helper_done
 
 # A lazy list holds no row below the fold: the full read changes nothing.
 helper_case scroll-dist-lazy
