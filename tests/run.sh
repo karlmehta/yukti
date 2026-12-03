@@ -3022,12 +3022,12 @@ status_is 1; count_is out.txt "· target lost after a blind swipe - it was at 54
 verdict; helper_done
 
 # iOS, a list in the tree: the rows are the elements whose centre is in it.
-iel(){ printf '{"type":"%s","role_description":"%s","AXLabel":"%s","frame":{"x":%d,"y":%d,"width":%d,"height":%d}}' "$@"; }
+ielf(){ printf '{"type":"%s","role_description":"%s","AXLabel":"%s","frame":{"x":%d,"y":%d,"width":%d,"height":%d}}' "$@"; }
 ios_case scroll-lost-note-ios
-tree "$case_dir/idb/desc-1.json" "$(iel ScrollView "scroll view" "" 0 100 402 770)" "$(iel StaticText text Top 20 130 300 40)" \
-  "$(iel StaticText text Mid 20 400 300 40)" "$(iel StaticText text Target 20 825 300 40)"
-tree "$case_dir/idb/desc-2.json" "$(iel ScrollView "scroll view" "" 0 100 402 770)" "$(iel StaticText text Top 20 130 300 40)" \
-  "$(iel StaticText text Mid 20 400 300 40)"
+tree "$case_dir/idb/desc-1.json" "$(ielf ScrollView "scroll view" "" 0 100 402 770)" "$(ielf StaticText text Top 20 130 300 40)" \
+  "$(ielf StaticText text Mid 20 400 300 40)" "$(ielf StaticText text Target 20 825 300 40)"
+tree "$case_dir/idb/desc-2.json" "$(ielf ScrollView "scroll view" "" 0 100 402 770)" "$(ielf StaticText text Top 20 130 300 40)" \
+  "$(ielf StaticText text Mid 20 400 300 40)"
 flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
 run_ios "$case_dir/flow.json"
 begin "lost: on iOS an element lost from a list is said, with how far the list moved"
@@ -3038,8 +3038,8 @@ verdict
 # the screen, gone after the first swipe. The rows are the labelled elements of
 # the whole screen, and they say whether the screen moved: here it did not.
 ios_case scroll-lost-note-ios-blind
-tree "$case_dir/idb/desc-1.json" "$(iel StaticText text Title 20 300 300 40)" "$(iel StaticText text Target 20 4567 300 40)"
-tree "$case_dir/idb/desc-2.json" "$(iel StaticText text Title 20 300 300 40)"
+tree "$case_dir/idb/desc-1.json" "$(ielf StaticText text Title 20 300 300 40)" "$(ielf StaticText text Target 20 4567 300 40)"
+tree "$case_dir/idb/desc-2.json" "$(ielf StaticText text Title 20 300 300 40)"
 flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
 run_ios "$case_dir/flow.json"
 begin "lost: on iOS an element lost after a blind swipe is said, with the screen and how far its rows moved"
@@ -3051,11 +3051,11 @@ verdict
 # A blind swipe that moved the content while the frame of the app and a header
 # stayed: the line says the move of the rows that moved, not 0 (#220).
 ios_case scroll-lost-note-ios-blind-header
-tree "$case_dir/idb/desc-1.json" "$(iel Application application App 0 0 402 874)" "$(iel StaticText text Header 20 180 300 40)" \
-  "$(iel StaticText text A 20 300 300 40)" "$(iel StaticText text B 20 500 300 40)" "$(iel StaticText text C 20 700 300 40)" \
-  "$(iel StaticText text Target 20 4567 300 40)"
-tree "$case_dir/idb/desc-2.json" "$(iel Application application App 0 0 402 874)" "$(iel StaticText text Header 20 180 300 40)" \
-  "$(iel StaticText text C 20 350 300 40)" "$(iel StaticText text D 20 550 300 40)" "$(iel StaticText text E 20 750 300 40)"
+tree "$case_dir/idb/desc-1.json" "$(ielf Application application App 0 0 402 874)" "$(ielf StaticText text Header 20 180 300 40)" \
+  "$(ielf StaticText text A 20 300 300 40)" "$(ielf StaticText text B 20 500 300 40)" "$(ielf StaticText text C 20 700 300 40)" \
+  "$(ielf StaticText text Target 20 4567 300 40)"
+tree "$case_dir/idb/desc-2.json" "$(ielf Application application App 0 0 402 874)" "$(ielf StaticText text Header 20 180 300 40)" \
+  "$(ielf StaticText text C 20 350 300 40)" "$(ielf StaticText text D 20 550 300 40)" "$(ielf StaticText text E 20 750 300 40)"
 flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
 run_ios "$case_dir/flow.json"
 begin "lost: a blind swipe that moved the content under a header that stayed says the move, not 0"
@@ -3066,9 +3066,9 @@ verdict
 # once.
 ios_case scroll-lost-note-last
 for k in 1 2 3 4 5 6 7 8; do
-  tree "$case_dir/idb/desc-$k.json" "$(iel StaticText text Title 20 300 300 40)" "$(iel StaticText text Target 20 4567 300 40)"
+  tree "$case_dir/idb/desc-$k.json" "$(ielf StaticText text Title 20 300 300 40)" "$(ielf StaticText text Target 20 4567 300 40)"
 done
-tree "$case_dir/idb/desc-9.json" "$(iel StaticText text Title 20 300 300 40)"
+tree "$case_dir/idb/desc-9.json" "$(ielf StaticText text Title 20 300 300 40)"
 flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
 run_ios "$case_dir/flow.json"
 begin "lost: an element lost on the last swipe is said by the lookup after the swipes"
