@@ -4694,7 +4694,7 @@ scroll_to(){ local t0 st=0; t0="$(now)"; SCROLL_N=0; SWIPED_BY=adb; SWIPE_FAR=""
   scroll_search "$@" || st=$?
   printf '  · search %s swipes %d ms\n' "$SCROLL_N" $(( ($(us_of "$(now)") - $(us_of "$t0")) / 1000 )) >&2
   return "$st"; }
-scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrollToText}" grow="${5:-$SCROLL_GROW_WAIT}" mode="${6:-text}" xy c lo hi blo bhi m w h seen="" nudge st probe prev="" ctl=0 ended="" flat="" kb="" end0="" far t1 tn waited=0 tw="" budget exp="" lost="" backed="" nofar="" bdir dmode="" dprev="" dlen=0 dlast="" k100=100 full r e aim want dprobe dkeep dt dk above="" had="" lsw="" sat=""
+scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrollToText}" grow="${5:-$SCROLL_GROW_WAIT}" mode="${6:-text}" xy c lo hi blo bhi m w h seen="" nudge st probe prev="" ctl=0 ended="" flat="" kb="" end0="" far t1 tn waited=0 tw="" budget exp="" lost="" backed="" nofar="" bdir dmode="" dprev="" dlen=0 dlast="" k100=100 full r e aim want dprobe dkeep dt dk above="" had="" lsw="" sat="" gone="" backs=0 lnudge="" gc gm
   case "$dir" in up|down|left|right) ;; *) die "$verb: '$dir' is not a direction - use up, down, left or right";; esac
   case "$dir" in down) bdir=up;; up) bdir=down;; left) bdir=right;; right) bdir=left;; esac
   set -- $(screen_wh); w="${1:-$BASIS_W}"; h="${2:-$BASIS_H}"
@@ -4718,13 +4718,37 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
     HELD_TREE=""; HELD_TREE="$(ui)" || exit 1
     st=0; xy="$(find_el "$lbl" "$mode")" || st=$?; [ "$st" -eq 0 ] || { HELD_TREE=""; lookup_die "$st"; }
     [ -n "$xy" ] || [ -z "$had" ] || [ -z "$lsw" ] || lost_note "$had" "$lsw" "$dir" "$w" "$h"
+    # Lost on its way into the band (#196): the element was on the screen, a
+    # swipe of the list was to bring it into the band, and it went past. The
+    # search goes back against that swipe - not to the start of the list
+    # (bdir): an element at the top edge is brought down by a swipe `up` and
+    # lost below the screen. The swipes are short from here to the end of the
+    # step. Twice at most; lost a third time, the search stops with the same
+    # failure as an element the swipes took out of view. Not after a blind
+    # swipe: there is no list to go back in, and an element seen far below the
+    # screen was never on its way into the band (#220).
+    if [ -z "$xy" ] && [ -n "$had" ] && [ -n "$lsw" ] && [ "${lsw%% *}" != blind ]; then
+      case "$dir" in up|down) gc="${had##* }"; gm="$h";; *) gc="${had%% *}"; gm="$w";; esac
+      if [ "$gc" -ge 0 ] && [ "$gc" -le "$gm" ]; then
+        if [ "$backs" -ge 2 ]; then
+          printf '  · target lost again after %s ways back - the search stops\n' "$backs" >&2
+          HELD_TREE=""; ended=1; break
+        fi
+        backs=$(( backs + 1 ))
+        case "$lnudge" in down) gone=up;; up) gone=down;; left) gone=right;; right) gone=left;; esac
+        lost=""; above=""; exp=""; prev=""; ctl=0; end0=""; nofar=1
+        printf '  · going back %s, against the swipe that lost the target (%s of 2)\n' "$gone" "$backs" >&2
+      fi
+    fi
     had="$xy"; lsw=""
-    nudge="$dir"; [ -z "$lost$above" ] || nudge="$bdir"
+    nudge="$dir"; [ -z "$lost$above" ] || nudge="$bdir"; [ -z "$gone" ] || nudge="$gone"
     if [ -n "$xy" ]; then
       # Found on the way back: the way back is over, and where to swipe now is
       # decided by where the element is, as always.
-      [ -z "$lost$above" ] || { lost=""; above=""; exp=""; prev=""; ctl=0; end0=""; }
-      dmode=off
+      [ -z "$lost$above$gone" ] || { lost=""; above=""; gone=""; exp=""; prev=""; ctl=0; end0=""; }
+      # Seen: no swipe of a screen from here to the end of the step (#196) - one
+      # could carry it past the band again, also after a blind swipe lost it.
+      dmode=off; nofar=1
       # The coordinate that decides is the one the swipe moves.
       case "$dir" in up|down) c="${xy##* }";; *) c="${xy%% *}";; esac
       seen="$xy"
@@ -4767,7 +4791,7 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
       # by where it is, whatever the list did to bring it there.
       # Not on a way back either, the one for a lost seam or for a lost element
       # (#122): its short swipes go against the seam.
-      elif [ -z "$lost$above" ] && [ -z "$xy" ] && [ -n "$exp" ] && [ "${15}" = 1 ]; then
+      elif [ -z "$lost$above$gone" ] && [ -z "$xy" ] && [ -n "$exp" ] && [ "${15}" = 1 ]; then
         if [ -z "$backed" ]; then
           printf '  · swipe went past the gesture - going back%s\n' "${dlast:+ (distance)}" >&2
           dmode=off; backed=1; nofar=1; far=""; lost="$exp"; exp=""; prev=""; ctl=0; end0=""; nudge="$bdir"
@@ -4854,7 +4878,7 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
         fi
       fi
     fi
-    # A blind swipe away from an element on the screen: the rows of the whole
+    # A blind swipe away from an element in the read: the rows of the whole
     # screen before it, for the line if the element is lost (#220).
     sat=""; [ "$st" -eq 0 ] && [ -z "$probe" ] && [ -n "$xy" ] && { sat="$(list_probe "$dir" "" "$w" "$h" "" "" "" screen)" || sat=""; }
     HELD_TREE=""
@@ -4867,20 +4891,20 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
       # On the way back the lost seam stays: blind swipes go back as well, and
       # their eight are the search's last.
       flat=$(( ${flat:-0} + 1 )); prev=""; ctl=0; exp=""; SCROLL_N=$(( SCROLL_N + 1 ))
-      lsw="blind $sat"; scroll "$nudge"; pause_s 0.6 scroll
+      lsw="blind $sat"; lnudge="$nudge"; scroll "$nudge"; pause_s 0.6 scroll
       [ "$flat" -ge "$SCROLL_TRIES_BLIND" ] && break
       continue
     fi
     flat=""
     set -- $probe
-    lsw="$1 $2 $3 ${20:-}"
+    lsw="$1 $2 $3 ${20:-}"; lnudge="$nudge"
     if [ -n "$prev" ] && same_rows "$prev" "$1 $2 $3"; then
-      if [ "$ctl" = 1 ] && [ -n "$lost$above" ]; then
+      if [ "$ctl" = 1 ] && [ -n "$lost$above$gone" ]; then
         # On the way back the list stopped at its start without the lost seam
         # (or the lost element): forward again at once. No wait for growth -
         # the start of a list does not grow - and not the end of the search
         # either.
-        lost=""; above=""; exp=""; prev=""; ctl=0; end0=""; continue
+        lost=""; above=""; gone=""; exp=""; prev=""; ctl=0; end0=""; continue
       fi
       if [ "$ctl" = 1 ]; then
         # Two misses in a row: the list stopped moving. With the element on the

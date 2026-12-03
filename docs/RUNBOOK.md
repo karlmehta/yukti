@@ -846,9 +846,21 @@ blind swipe (no list in the read before it) the rows are the labelled elements
 of the whole screen, and the line says whether the screen moved: `· target lost
 after a blind swipe - it was at 170 4587, screen 402 x 874; no list in the read
 before the swipe; screen rows 320..320 -> 320..320, moved 0 (1 row in both
-reads)` (#220). The line changes no swipe and no verdict; it is there to show
-why an element was lost.
-Searching up, left or right, without the helper and on iOS is as it was.
+reads)` (#220).
+After a swipe of a list that was to bring the element into the band, the search
+then goes back against that swipe (#196): `· going back up, against the swipe
+that lost the target (1 of 2)`. Against that swipe and not to the start of the
+list - an element at the top edge is brought down by a swipe up and lost below
+the screen, so the way back is down. Once an element was seen, every swipe of
+the step is a short one: a swipe of a screen could carry it past the band
+again. The start of the list without it turns forward again, as on the other
+ways back. Two ways back at most: lost a third time, the search stops (`·
+target lost again after 2 ways back - the search stops`) and fails with
+`came into view ... and the swipes took it out of view again`. After a blind
+swipe there is no way back: no list to go back in, and an element far below the
+screen was never on its way into the band.
+Apart from the way back, searching up, left or right, without the helper and
+on iOS is as it was.
 Without the helper, and on iOS, a swipe lets go at the speed it moved and the
 list runs on a little, so the swipe stays at 40%. Each swipe prints how it went
 and what it cost (`· swipe helper 1300 ms 540,1800 -> 540,600`, with where the
