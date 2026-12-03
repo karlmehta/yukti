@@ -456,8 +456,9 @@ The misses to tell apart:
   list ends. The run prints a warning when this starts.
 - `came into view at 540 1879 and the swipes took it out of view again` - the run
   had seen it, and "not on screen" would be a false reason. The line
-  `· target lost after the swipe` above it says where the element was and where
-  the list went on the swipe that lost it.
+  `· target lost after the swipe` (`· target lost after a blind swipe` on a
+  screen with no list) above it says where the element was and how far the list
+  or the screen moved on the swipe that lost it.
 - with `"edges":"clear"`, `is at the end of the list and cannot be moved clear of
   the band edge` - the element is there, the list cannot move it any further, and
   it is still under the edge. Usually that is content hidden under a fixed bar.
