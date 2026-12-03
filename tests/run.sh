@@ -7617,7 +7617,7 @@ for p in E.parse(sys.argv[1]).iter("property"):
     if p.get("name") == sys.argv[2]: print(p.get("value"))
 PY
 }
-# at_least <name> <ms> / below <name> <ms> - the property against a bound.
+# at_least <name> <ms> / under <name> <ms> - the property against a bound.
 at_least(){ local v; v="$(prop "$1")"; case "$v" in ''|*[!0-9]*) no "$1 is '$v', not a number of ms"; return;; esac
   [ "$v" -ge "$2" ] || no "$1 is $v ms, wanted at least $2"; }
 under(){ local v; v="$(prop "$1")"; case "$v" in ''|*[!0-9]*) no "$1 is '$v', not a number of ms"; return;; esac
@@ -7634,22 +7634,22 @@ PY
 }
 
 dev_case time-tap
-screen "$case_dir/adb/dump-1.xml" "$(node Button go Go)"; printf '0.3' > "$case_dir/adb/tap-delay"
+screen "$case_dir/adb/dump-1.xml" "$(node Button go Go)"; printf '0.6' > "$case_dir/adb/tap-delay"
 flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "go" }'
 run_flow "$case_dir/flow.json"
 begin "time by kind, Android: a slow tap is counted as an action, said, and in the JUnit file"
-status_is 0; fake_used; has out.txt "· tap adb "; at_least time-action 300; kinds_add_up; xml_valid res/flow.xml
+status_is 0; fake_used; has out.txt "· tap adb "; at_least time-action 600; kinds_add_up; xml_valid res/flow.xml
 has out.txt "time by kind: read "
 verdict
 
 ios_case time-itap
 tree "$case_dir/idb/desc-1.json" "$(ibutton go)"; ipoint go 100 300 200 100
-printf '0.3' > "$case_dir/idb/tap-delay"; printf '0.2' > "$case_dir/idb/point-delay"
+printf '0.6' > "$case_dir/idb/tap-delay"; printf '0.4' > "$case_dir/idb/point-delay"
 flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "go" }'
 run_ios "$case_dir/flow.json"
 begin "time by kind, iOS: the tap is an action, the point read before it is a point, each once"
-status_is 0; count_is idb/log "ui tap " 1; has out.txt "· tap idb "; at_least time-action 300; under time-action 500
-at_least time-point 200; under time-point 300; kinds_add_up; xml_valid res/flow.xml
+status_is 0; count_is idb/log "ui tap " 1; has out.txt "· tap idb "; at_least time-action 600; under time-action 1000
+at_least time-point 400; under time-point 800; kinds_add_up; xml_valid res/flow.xml
 verdict
 
 # The parse is timed from the tree in hand: a slow read is not counted again.
@@ -7696,6 +7696,55 @@ flow_file "$case_dir/flow.json" '{ "do": "wait", "value": "1" }'
 run_flow "$case_dir/flow.json"
 begin "time by kind: a wait step is a pause, said with its reason"
 status_is 0; has out.txt "· pause wait "; at_least time-pause 1000; under time-action 1; kinds_add_up
+verdict
+
+# A lookup is counted: on a tree of 6000 elements the parse takes milliseconds
+# on any machine, and a case whose lookup was never timed reads 0.
+BIGFILL="$("$PY3" -c 'print("".join("<node index=\"0\" text=\"line %05d of a long list\" resource-id=\"\" class=\"android.widget.TextView\" package=\"com.example\" content-desc=\"\" bounds=\"[0,0][10,10]\" />" % i for i in range(6000)))')"
+dev_case time-lookup-big
+screen "$case_dir/adb/dump-1.xml" "$(node Button go Go)" "$BIGFILL"
+flow_file "$case_dir/flow.json" '{ "do": "assertId", "value": "go" }'
+run_flow "$case_dir/flow.json"
+begin "time by kind, Android: the parse of a big tree is counted as a lookup"
+status_is 0; at_least time-lookup 1; kinds_add_up
+verdict
+
+ios_case time-ilookup-big
+ibig "$case_dir/idb/desc-1.json" 6000 "$(ibutton go)"
+flow_file "$case_dir/flow.json" '{ "do": "assertId", "value": "go" }'
+run_ios "$case_dir/flow.json"
+begin "time by kind, iOS: the parse of a big tree is counted as a lookup"
+status_is 0; at_least time-lookup 1; kinds_add_up
+verdict
+
+# A search's swipes: each an action once, with the lines of a search as they were.
+dev_case time-swipe
+screen "$case_dir/adb/dump-1.xml" "$(dlist A)"
+screen "$case_dir/adb/dump-2.xml" "$(dlist B)"
+screen "$case_dir/adb/dump-3.xml" "$(dlist C Target 1100)"
+printf '0.3' > "$case_dir/adb/swipe-delay"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
+run_flow "$case_dir/flow.json"
+begin "time by kind, Android: two swipes of a search are two actions, and its lines keep their form"
+status_is 0; count_is adb/log "input swipe" 2; at_least time-action 600; under time-action 1200
+[ "$(grep -cE '^  · swipe adb [0-9]+ ms$' "$case_dir/out.txt")" = 2 ] || no "not two swipe lines in their old form"
+grep -qE '^  · search 2 swipes [0-9]+ ms$' "$case_dir/out.txt" || no "no search line in its old form"
+kinds_add_up
+verdict
+
+ios_case time-iswipe
+tree "$case_dir/idb/desc-1.json" '{"type":"ScrollView","role_description":"scroll view","AXLabel":"","frame":{"x":0,"y":100,"width":402,"height":700}}' \
+  '{"type":"StaticText","role_description":"text","AXLabel":"Row 1","frame":{"x":20,"y":200,"width":300,"height":40}}' \
+  '{"type":"StaticText","role_description":"text","AXLabel":"Row 2","frame":{"x":20,"y":600,"width":300,"height":40}}'
+tree "$case_dir/idb/desc-2.json" '{"type":"ScrollView","role_description":"scroll view","AXLabel":"","frame":{"x":0,"y":100,"width":402,"height":700}}' \
+  '{"type":"StaticText","role_description":"text","AXLabel":"Target","frame":{"x":20,"y":400,"width":300,"height":40}}'
+printf '0.3' > "$case_dir/idb/swipe-delay"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
+run_ios "$case_dir/flow.json"
+begin "time by kind, iOS: the swipe of a search is one action, and its line keeps its form"
+status_is 0; count_is idb/log "ui swipe" 1; at_least time-action 300; under time-action 600
+[ "$(grep -cE '^  · swipe idb [0-9]+ ms$' "$case_dir/out.txt")" = 1 ] || no "not one swipe line in its old form"
+kinds_add_up
 verdict
 
 # The lines that were there keep their words: a reader of old logs and of new

@@ -20,7 +20,8 @@
 #   filter         the characters the field keeps; any other typed character
 #                  is dropped, as a digits-only field drops letters (#128)
 #   tap-fails      present: `input tap` exits 1
-#   tap-delay      seconds every `input tap` takes - the time by kind (#213)
+#   tap-delay      seconds every `input tap` takes, and swipe-delay every
+#                  `input swipe` - the time by kind (#213)
 #   screencap      "fail": exit 1; "hang": never answer; absent: a small PNG
 #   no-density     present: `wm density` answers nothing, as a device may
 # `wm density` takes what arrives on its standard input within 0.2 s, as a real
@@ -87,6 +88,7 @@ def write(name, text):
     with open(path(name), "w") as fh: fh.write(text)
 
 HELPER = "io.appium.uiautomator2.server"
+if args[:3] == ["shell", "input", "swipe"] and has("swipe-delay"): time.sleep(float(read("swipe-delay")))
 if "uiautomator dump" in line:
     n = int(read("dumps", "0") or 0) + 1
     write("dumps", str(n))

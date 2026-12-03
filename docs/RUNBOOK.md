@@ -28,6 +28,15 @@ once per read. Each connect prints `· idb connect N ms`, a refused one adds
 `refused (exit N)` and idb's last line, and a flow ends with
 `screen reads: N by idb, M idb connect(s), K refused`.
 
+Where the rest of a flow's time goes (#213), on both platforms: every action
+prints `· tap|swipe|key <tool> N ms`, typing prints one `· text <tool> N ms,
+K command(s)` line a step (never the characters), and each fixed pause of the
+engine `· pause <reason> N ms`. The flow ends with `time by kind: ...`, and its
+JUnit file carries `time-read`, `time-action`, `time-point` (the describe-point
+before an iOS tap), `time-lookup` (the parse of a tree for an element),
+`time-pause` and `time-other` (what is left), in ms; together they are the
+flow's time.
+
 A simulator can get stuck answering a blank tree - the app's root alone, with no
 size and nothing in it - on every read of one app process, while the app runs
 and its screen is drawn (#191). Reading again does not help; a new process of

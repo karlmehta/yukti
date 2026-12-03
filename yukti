@@ -557,7 +557,7 @@ helper_actions_read(){ local sid="$1" d out rc=0; d="$(run_dir)"
 # session that did not take the setting back is forgotten, here and in the
 # cache, and a new one is opened at once - it starts from the server's defaults,
 # and helper_session sets the wait again; the gesture that follows needs one.
-helper_full_tree(){ local d sid out="" rc=0 t0 n; d="$(run_dir)"; t0="$(now)"
+helper_full_tree(){ local d sid out="" rc=0 t0 n ms; d="$(run_dir)"; t0="$(now)"
   sid="$(cat "$d/helper-session" 2>/dev/null || true)"; [ -n "$sid" ] || return 1
   helper_http POST "/session/$sid/appium/settings" 5 '{"settings":{"allowInvisibleElements":true}}' >/dev/null || rc=$?
   if [ "$rc" -eq 0 ]; then out="$(helper_http GET "/session/$sid/source" "$(helper_read_timeout)")" || rc=$?; fi
@@ -565,9 +565,12 @@ helper_full_tree(){ local d sid out="" rc=0 t0 n; d="$(run_dir)"; t0="$(now)"
     rm -f "$d/helper-session" "$(helper_cache)/session-$(helper_key "$(helper_serial)")" 2>/dev/null || true
     helper_connect >/dev/null 2>&1 || true
   fi
-  if [ "$rc" -ne 0 ]; then printf '  · full tree not read (helper: rc %s)\n' "$rc" >&2; return 1; fi
+  # A read, for the time by kind (#213), whether it gave a tree or not.
+  if [ "$rc" -ne 0 ]; then printf '  · full tree not read (helper: rc %s)\n' "$rc" >&2
+    time_add read $(( ($(us_of "$(now)") - $(us_of "$t0")) / 1000 )); return 1; fi
   n="$(printf '%s' "$out" | grep -o '<node' | wc -l | tr -d ' ' || true)"
-  printf '  · full tree %s nodes %d ms\n' "$n" $(( ($(us_of "$(now)") - $(us_of "$t0")) / 1000 )) >&2
+  ms=$(( ($(us_of "$(now)") - $(us_of "$t0")) / 1000 ))
+  printf '  · full tree %s nodes %d ms\n' "$n" "$ms" >&2; time_add read "$ms"
   printf '%s' "$out"; }
 # Stop the helper on this device, remove its forwards and forget what a kept
 # helper left in the cache. For a caller who reads the screen with a plain
