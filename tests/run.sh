@@ -2921,6 +2921,7 @@ flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
 run_helper flow "$case_dir/flow.json"
 begin "distance: a helper that died on the full read is started again, once, and the swipe is its"
 status_is 0; has out.txt "· full tree not read (helper: rc 2)"; count_is adb/log "am instrument" 1
+grep -qE '^  · full tree not read \(helper: rc 2\) [0-9]+ ms$' "$case_dir/out.txt" || no "the failed full read does not say its ms"
 value_is adb/sessions 2; gestures_are 1; lacks adb/log "input swipe"; file_absent adb/dumps
 verdict; helper_done
 
@@ -7602,6 +7603,184 @@ flow_file "$case_dir/flow.json" "$I207FLOW" "$I207WHEN"
 run_ibg "$case_dir/flow.json"
 begin "iOS: a read in the round that takes longer than a second ends the round"
 status_is 1; ilaunches_are 1; [ "$(cat "$case_dir/idb/describes" 2>/dev/null)" -le 3 ] || no "the screen was read $(cat "$case_dir/idb/describes") times, wanted at most 3"
+verdict
+
+# ── #213: where a flow's time goes, by kind ──────────────────────────────────
+# Reads had their line; the rest of a step had none. Every action, the point
+# read before an iOS tap, a fixed pause and the parse of a tree is now counted
+# under one kind, and the flow ends with the totals: a log line and properties
+# in the JUnit file. The fakes take as long as a case tells them to, so a total
+# is checked against a floor it cannot reach without the time being counted.
+# prop <name> - a property of res/flow.xml, nothing when it is not there.
+prop(){ "$PY3" - "$case_dir/res/flow.xml" "$1" <<'PY' 2>/dev/null
+import sys, xml.etree.ElementTree as E
+for p in E.parse(sys.argv[1]).iter("property"):
+    if p.get("name") == sys.argv[2]: print(p.get("value"))
+PY
+}
+# at_least <name> <ms> / under <name> <ms> - the property against a bound.
+at_least(){ local v; v="$(prop "$1")"; case "$v" in ''|*[!0-9]*) no "$1 is '$v', not a number of ms"; return;; esac
+  [ "$v" -ge "$2" ] || no "$1 is $v ms, wanted at least $2"; }
+under(){ local v; v="$(prop "$1")"; case "$v" in ''|*[!0-9]*) no "$1 is '$v', not a number of ms"; return;; esac
+  [ "$v" -lt "$2" ] || no "$1 is $v ms, wanted under $2"; }
+# kinds_add_up - all six on the flow, and together the flow's own time.
+kinds_add_up(){ "$PY3" - "$case_dir/res/flow.xml" <<'PY' || no "the six times are not all there, or do not add up to the flow's time"
+import sys, xml.etree.ElementTree as E
+r = E.parse(sys.argv[1]).getroot(); s = r.find("testsuite")
+p = dict((x.get("name"), x.get("value")) for x in s.iter("property"))
+k = ["time-" + n for n in ("read", "action", "point", "lookup", "pause", "other")]
+if not all(n in p and p[n].isdigit() for n in k): sys.exit(1)
+if abs(sum(int(p[n]) for n in k) - int(float(s.get("time")) * 1000)) > 1: sys.exit(1)
+PY
+}
+
+dev_case time-tap
+screen "$case_dir/adb/dump-1.xml" "$(node Button go Go)"; printf '0.6' > "$case_dir/adb/tap-delay"
+flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "go" }'
+run_flow "$case_dir/flow.json"
+begin "time by kind, Android: a slow tap is counted as an action, said, and in the JUnit file"
+status_is 0; fake_used; has out.txt "· tap adb "; at_least time-action 600; kinds_add_up; xml_valid res/flow.xml
+has out.txt "time by kind: read "
+verdict
+
+ios_case time-itap
+tree "$case_dir/idb/desc-1.json" "$(ibutton go)"; ipoint go 100 300 200 100
+printf '0.6' > "$case_dir/idb/tap-delay"; printf '0.4' > "$case_dir/idb/point-delay"
+flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "go" }'
+run_ios "$case_dir/flow.json"
+begin "time by kind, iOS: the tap is an action, the point read before it is a point, each once"
+status_is 0; count_is idb/log "ui tap " 1; has out.txt "· tap idb "; at_least time-action 600; under time-action 1000
+at_least time-point 400; under time-point 800; kinds_add_up; xml_valid res/flow.xml
+verdict
+
+# The parse is timed from the tree in hand: a slow read is not counted again.
+dev_case time-lookup
+screen "$case_dir/adb/dump-1.xml" "$(node Button go Go)"; printf '0.6' > "$case_dir/adb/dump-delay"
+flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "go" }'
+run_flow "$case_dir/flow.json"
+begin "time by kind, Android: a slow read is a read, and not a lookup as well"
+status_is 0; at_least time-read 600; under time-lookup 500; kinds_add_up
+verdict
+
+ios_case time-ilookup
+tree "$case_dir/idb/desc-1.json" "$(ibutton go)"; ipoint go 100 300 200 100; printf '0.6' > "$case_dir/idb/slow"
+flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "go" }'
+run_ios "$case_dir/flow.json"
+begin "time by kind, iOS: a slow read is a read, and not a lookup as well"
+status_is 0; at_least time-read 600; under time-lookup 500; kinds_add_up
+verdict
+
+# Text: one line a step, with the number of commands and never the characters.
+dev_case time-type
+screen "$case_dir/adb/dump-1.xml" "$(field email true 100,500,900,600)"
+flow_file "$case_dir/flow.json" '{ "do": "type", "value": "${TEST_VALUE}" }'
+run_flow "$case_dir/flow.json" TEST_VALUE="$VALUE"
+begin "time by kind, Android: type says one text line with its three bursts, and not the text"
+status_is 0; typed_is "$VALUE"; ilines_are 1 "· text adb "; has out.txt ", 3 command(s)"
+grep -F "· text " "$case_dir/out.txt" | grep -qF "synthetic" && no "the text line holds what was typed"
+kinds_add_up
+verdict
+
+ios_case time-itype
+tree "$case_dir/idb/desc-1.json" "$(itext email 200)"
+flow_file "$case_dir/flow.json" '{ "do": "type", "value": "${TEST_VALUE}" }'
+run_ios "$case_dir/flow.json" TEST_VALUE="$VALUE"
+begin "time by kind, iOS: one text line for 22 keys, the pause after each key counted and not said"
+status_is 0; ityped_is "$VALUE"; bursts_are 22; ilines_are 1 "· text idb "; has out.txt ", 22 command(s)"
+grep -F "· text " "$case_dir/out.txt" | grep -qF "synthetic" && no "the text line holds what was typed"
+ilines_are 0 "· pause type "; at_least time-pause 2640; kinds_add_up
+verdict
+
+dev_case time-wait
+screen "$case_dir/adb/dump-1.xml" "$(node Button go Go)"
+flow_file "$case_dir/flow.json" '{ "do": "wait", "value": "1" }'
+run_flow "$case_dir/flow.json"
+begin "time by kind: a wait step is a pause, said with its reason"
+status_is 0; has out.txt "· pause wait "; at_least time-pause 1000; under time-action 1; kinds_add_up
+verdict
+
+# A lookup is counted: on a tree of 6000 elements the parse takes milliseconds
+# on any machine, and a case whose lookup was never timed reads 0.
+BIGFILL="$("$PY3" -c 'print("".join("<node index=\"0\" text=\"line %05d of a long list\" resource-id=\"\" class=\"android.widget.TextView\" package=\"com.example\" content-desc=\"\" bounds=\"[0,0][10,10]\" />" % i for i in range(6000)))')"
+dev_case time-lookup-big
+screen "$case_dir/adb/dump-1.xml" "$(node Button go Go)" "$BIGFILL"
+flow_file "$case_dir/flow.json" '{ "do": "assertId", "value": "go" }'
+run_flow "$case_dir/flow.json"
+begin "time by kind, Android: the parse of a big tree is counted as a lookup"
+status_is 0; at_least time-lookup 1; kinds_add_up
+verdict
+
+ios_case time-ilookup-big
+ibig "$case_dir/idb/desc-1.json" 6000 "$(ibutton go)"
+flow_file "$case_dir/flow.json" '{ "do": "assertId", "value": "go" }'
+run_ios "$case_dir/flow.json"
+begin "time by kind, iOS: the parse of a big tree is counted as a lookup"
+status_is 0; at_least time-lookup 1; kinds_add_up
+verdict
+
+# A search's swipes: each an action once, with the lines of a search as they were.
+dev_case time-swipe
+screen "$case_dir/adb/dump-1.xml" "$(dlist A)"
+screen "$case_dir/adb/dump-2.xml" "$(dlist B)"
+screen "$case_dir/adb/dump-3.xml" "$(dlist C Target 1100)"
+printf '0.3' > "$case_dir/adb/swipe-delay"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
+run_flow "$case_dir/flow.json"
+begin "time by kind, Android: two swipes of a search are two actions, and its lines keep their form"
+status_is 0; count_is adb/log "input swipe" 2; at_least time-action 600; under time-action 1200
+[ "$(grep -cE '^  · swipe adb [0-9]+ ms$' "$case_dir/out.txt")" = 2 ] || no "not two swipe lines in their old form"
+grep -qE '^  · search 2 swipes [0-9]+ ms$' "$case_dir/out.txt" || no "no search line in its old form"
+kinds_add_up
+verdict
+
+ios_case time-iswipe
+tree "$case_dir/idb/desc-1.json" '{"type":"ScrollView","role_description":"scroll view","AXLabel":"","frame":{"x":0,"y":100,"width":402,"height":700}}' \
+  '{"type":"StaticText","role_description":"text","AXLabel":"Row 1","frame":{"x":20,"y":200,"width":300,"height":40}}' \
+  '{"type":"StaticText","role_description":"text","AXLabel":"Row 2","frame":{"x":20,"y":600,"width":300,"height":40}}'
+tree "$case_dir/idb/desc-2.json" '{"type":"ScrollView","role_description":"scroll view","AXLabel":"","frame":{"x":0,"y":100,"width":402,"height":700}}' \
+  '{"type":"StaticText","role_description":"text","AXLabel":"Target","frame":{"x":20,"y":400,"width":300,"height":40}}'
+printf '0.6' > "$case_dir/idb/swipe-delay"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
+run_ios "$case_dir/flow.json"
+begin "time by kind, iOS: the swipe of a search is one action, and its lines keep their form"
+status_is 0; count_is idb/log "ui swipe" 1; at_least time-action 600; under time-action 1200
+[ "$(grep -cE '^  · swipe idb [0-9]+ ms$' "$case_dir/out.txt")" = 1 ] || no "not one swipe line in its old form"
+grep -qE '^  · search 1 swipes [0-9]+ ms$' "$case_dir/out.txt" || no "no search line in its old form"
+kinds_add_up
+verdict
+
+# The helper's full read of the tree is a read: time-read is the ms of every
+# read line and of the full tree line, so a full read left out of the totals
+# shows as a gap between the log and the property.
+helper_case time-helper-read
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(hlist @1)"
+helper_screen "$case_dir/adb/helper-2.xml" "$(hlist @9)"
+helper_screen "$case_dir/adb/helper-3.xml" "$(hlist @17 Target 1100)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
+run_helper flow "$case_dir/flow.json"
+begin "time by kind, helper: the full read of the tree is counted as a read"
+status_is 0; count_is out.txt "· full tree " 1
+"$PY3" - "$case_dir/out.txt" "$(prop time-read)" <<'PY' || no "time-read is not the sum of the read and full tree lines"
+import re, sys
+t = 0
+for l in open(sys.argv[1]):
+    m = re.match(r"  · (?:read|full tree) .*?(\d+) ms$", l.rstrip("\n"))
+    if m: t += int(m.group(1))
+sys.exit(0 if t > 0 and str(t) == sys.argv[2] else 1)
+PY
+kinds_add_up
+verdict; helper_done
+
+# The lines that were there keep their words: a reader of old logs and of new
+# ones counts them the same way.
+dev_case time-lines-kept
+screen "$case_dir/adb/dump-1.xml" "$(node Button go Go)"
+flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "go" }'
+run_flow "$case_dir/flow.json"
+begin "time by kind: the read line is as it was"
+status_is 0; grep -qE '^  · read dump [0-9]+ ms$' "$case_dir/out.txt" || no "no read line in its old form"
+kinds_add_up
 verdict
 
 nf="$(not_found)"; [ -z "$nf" ] || { fail=$((fail + 1)); printf 'FAIL after the last case\n     %s\n' "$nf"; }
