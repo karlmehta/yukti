@@ -2358,7 +2358,7 @@ helper_screen "$case_dir/adb/helper-2.xml" "$(hlist @5 Target 1100)"
 flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
 run_helper flow "$case_dir/flow.json"
 begin "scroll: an element in view is brought into the band by two fifths, not flown past it"
-status_is 0; gestures_are 1; gesture_line 1 540 1500 540 700
+status_is 0; gestures_are 1; gesture_line 1 540 1500 540 700; lacks out.txt "target lost"
 verdict; helper_done
 
 helper_case scroll-helper-taptext
@@ -2887,6 +2887,195 @@ begin "distance: the way back for a lost element is not taken for a list that ra
 status_is 0; count_is out.txt "· distance scroll lost the target - going back" 1; lacks out.txt "went past the gesture"
 gestures_are 3; gesture_line 2 540 700 540 1500; gesture_line 3 540 700 540 1500
 verdict; helper_done
+
+# ── a target lost after the swipe (#196) ────────────────────────────────────
+# The element was in the read before a swipe and is not in the read after it.
+# One line says where it was, where the first and last row of the list stood
+# before and after, and how far the list moved by the rows both reads share.
+# Only a line: the gestures and the verdict are as they were.
+lost_line_is(){ count_is out.txt "· target lost after the swipe - it was at $1; list rows $2" 1; }
+
+# Brought from the bottom edge into the band, gone after the swipe, found further
+# on. The swipes are the ones without the line: two fifths, then a screen. The
+# list moved 800: rows R 5 to R 8 and R 10 are in both reads.
+helper_case scroll-lost-note
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(hlist @1 Target 1900)"
+helper_screen "$case_dir/adb/helper-2.xml" "$(hlist @5)"
+helper_screen "$case_dir/adb/helper-3.xml" "$(hlist @13 Target 1100)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "lost: an element gone after the swipe into the band is said, with how far the list moved"
+status_is 0; count_is out.txt "· target lost after the swipe" 1
+lost_line_is "540 1900" "300..2100 -> 300..2100, moved -800 (5 rows in both reads)"
+gestures_are 2; gesture_line 1 540 1500 540 700; gesture_line 2 540 1900 540 300
+verdict; helper_done
+
+# The list did not move, and the element - its last row - is gone: moved 0, not
+# the same words as a list that went a screen (review of #196 PR 1). Rows 5 px
+# off are the rounding of a dump, not a move.
+lrow(){ printf '<android.widget.TextView index="0" package="com.example" class="android.widget.TextView" text="%s" resource-id="" scrollable="false" bounds="[40,%d][1040,%d]" displayed="true" />' "$1" $(( $2 - 50 )) $(( $2 + 50 )); }
+lbox(){ printf '<android.widget.ScrollView index="0" package="com.example" class="android.widget.ScrollView" text="" resource-id="com.example:id/list" scrollable="true" bounds="[0,200][1080,2200]" displayed="true">%s</android.widget.ScrollView>' "$*"; }
+helper_case scroll-lost-note-still
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(lbox "$(lrow Top 300)" "$(lrow Mid 1100)" "$(lrow Target 1900)")"
+helper_screen "$case_dir/adb/helper-2.xml" "$(lbox "$(lrow Top 305)" "$(lrow Mid 1105)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "lost: a list that did not move says moved 0"
+status_is 1; lost_line_is "540 1900" "300..1900 -> 305..1105, moved 0 (2 rows in both reads)"
+verdict; helper_done
+
+# The same first and last row after the swipe, moved a little.
+helper_case scroll-lost-note-same
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(lbox "$(lrow Top 300)" "$(lrow Target 1900)" "$(lrow Bottom 2100)")"
+helper_screen "$case_dir/adb/helper-2.xml" "$(lbox "$(lrow Top 260)" "$(lrow Bottom 2060)")"
+helper_screen "$case_dir/adb/helper-3.xml" "$(lbox "$(lrow Top 260)" "$(lrow Target 1100)" "$(lrow Bottom 2060)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "lost: the same first and last row after the swipe - the line says how far they moved"
+status_is 0; lost_line_is "540 1900" "300..2100 -> 260..2060, moved -40 (2 rows in both reads)"
+verdict; helper_done
+
+# Two lists, the element in the inner one: the list after is the one that held
+# it, not the largest.
+ibox(){ printf '<android.widget.ScrollView index="0" package="com.example" class="android.widget.ScrollView" text="" resource-id="com.example:id/inner" scrollable="true" bounds="[0,1500][1080,2100]" displayed="true">%s</android.widget.ScrollView>' "$*"; }
+helper_case scroll-lost-note-inner
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(lbox "$(lrow OutA 300)" "$(ibox "$(lrow In1 1600)" "$(lrow Target 1900)" "$(lrow In2 2050)")")"
+helper_screen "$case_dir/adb/helper-2.xml" "$(lbox "$(lrow OutA 300)" "$(ibox "$(lrow In1 1560)" "$(lrow In2 2010)")")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "lost: the list after the swipe is the one that held the element, not the largest"
+status_is 1; lost_line_is "540 1900" "1600..2050 -> 1560..2010, moved -40 (2 rows in both reads)"
+verdict; helper_done
+
+# Gone and never back: the failure is the one it was, and the line is before it.
+helper_case scroll-lost-note-fails
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(hlist @1 Target 1900)"
+helper_screen "$case_dir/adb/helper-2.xml" "$(hlist @5)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "lost: an element that does not come back fails as before, and the line says where the list went"
+status_is 1; count_is out.txt "· target lost after the swipe" 1
+lost_line_is "540 1900" "300..2100 -> 300..2100, moved -800 (5 rows in both reads)"
+has out.txt "scrollToText: 'Target' came into view at 540 1900 and the swipes took it out of view again - it is not on the screen now"
+gestures_are 3; gesture_line 1 540 1500 540 700; gesture_line 2 540 1900 540 300
+verdict; helper_done
+
+# The list itself gone from the tree after the swipe.
+helper_case scroll-lost-note-no-list
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(hlist @1 Target 1900)"
+helper_screen "$case_dir/adb/helper-2.xml" "$(hnode TextView title Today)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "lost: a list gone from the tree after the swipe is said so"
+status_is 1; count_is out.txt "· target lost after the swipe - it was at 540 1900; list rows 300..2100, now no list in the dump" 1
+verdict; helper_done
+
+# The list still there with no row on the screen: nothing to tell a move by.
+helper_case scroll-lost-note-no-rows
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(hlist @1 Target 1900)"
+helper_screen "$case_dir/adb/helper-2.xml" "$(lbox)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json" -- YUKTI_SCROLL_BUDGET=2
+begin "lost: a list with no row on the screen after the swipe gives no move"
+status_is 1; lost_line_is "540 1900" "300..2100 -> none, no row in both reads"
+verdict; helper_done
+
+# Rows that moved and a row that stayed are counted apart, and the move is the
+# middle one of the rows that moved: -100, -40 and -20 give -40.
+helper_case scroll-lost-note-middle
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(lbox "$(lrow Sticky 300)" "$(lrow A 500)" "$(lrow B 700)" "$(lrow C 900)" "$(lrow Target 1900)")"
+helper_screen "$case_dir/adb/helper-2.xml" "$(lbox "$(lrow Sticky 300)" "$(lrow A 400)" "$(lrow B 660)" "$(lrow C 880)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json" -- YUKTI_SCROLL_BUDGET=2
+begin "lost: the move is the middle one of the rows that moved, and a row that stayed is counted apart"
+status_is 1; lost_line_is "540 1900" "300..1900 -> 300..880, moved -40 (3 rows), 1 row did not move"
+verdict; helper_done
+
+# Two rows with one label cannot say which of them moved: left out.
+helper_case scroll-lost-note-dup
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(lbox "$(lrow Dup 300)" "$(lrow Dup 500)" "$(lrow A 700)" "$(lrow Target 1900)")"
+helper_screen "$case_dir/adb/helper-2.xml" "$(lbox "$(lrow Dup 260)" "$(lrow Dup 460)" "$(lrow A 660)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json" -- YUKTI_SCROLL_BUDGET=2
+begin "lost: rows that carry one label are left out of the move"
+status_is 1; lost_line_is "540 1900" "300..1900 -> 260..660, moved -40 (1 row in both reads)"
+verdict; helper_done
+
+# Android, no list in the tree: a blind swipe, and the rows of the whole screen.
+helper_case scroll-lost-note-blind
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(lrow A 600)$(lrow B 1000)$(lrow Target 2150)"
+helper_screen "$case_dir/adb/helper-2.xml" "$(lrow B 600)$(lrow C 1000)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "lost: on Android an element lost after a blind swipe is said with the rows of the whole screen"
+status_is 1; count_is out.txt "· target lost after a blind swipe - it was at 540 2150, screen 1080 x 2400; no list in the read before the swipe; screen rows 600..2150 -> 600..1000, moved -400 (1 row in both reads)" 1
+verdict; helper_done
+
+# iOS, a list in the tree: the rows are the elements whose centre is in it.
+ielf(){ printf '{"type":"%s","role_description":"%s","AXLabel":"%s","frame":{"x":%d,"y":%d,"width":%d,"height":%d}}' "$@"; }
+ios_case scroll-lost-note-ios
+tree "$case_dir/idb/desc-1.json" "$(ielf ScrollView "scroll view" "" 0 100 402 770)" "$(ielf StaticText text Top 20 130 300 40)" \
+  "$(ielf StaticText text Mid 20 400 300 40)" "$(ielf StaticText text Target 20 825 300 40)"
+tree "$case_dir/idb/desc-2.json" "$(ielf ScrollView "scroll view" "" 0 100 402 770)" "$(ielf StaticText text Top 20 130 300 40)" \
+  "$(ielf StaticText text Mid 20 400 300 40)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
+run_ios "$case_dir/flow.json"
+begin "lost: on iOS an element lost from a list is said, with how far the list moved"
+status_is 1; lost_line_is "170 845" "150..420 -> 150..420, moved 0 (2 rows in both reads)"
+verdict
+
+# iOS, a blind search (#220): no list in the tree, the element in it far below
+# the screen, gone after the first swipe. The rows are the labelled elements of
+# the whole screen, and they say whether the screen moved: here it did not.
+ios_case scroll-lost-note-ios-blind
+tree "$case_dir/idb/desc-1.json" "$(ielf StaticText text Title 20 300 300 40)" "$(ielf StaticText text Target 20 4567 300 40)"
+tree "$case_dir/idb/desc-2.json" "$(ielf StaticText text Title 20 300 300 40)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
+run_ios "$case_dir/flow.json"
+begin "lost: on iOS an element lost after a blind swipe is said, with the screen and how far its rows moved"
+status_is 1; count_is out.txt "· target lost after a blind swipe - it was at 170 4587, screen 402 x 874; no list in the read before the swipe; screen rows 320..320 -> 320..320, moved 0 (1 row in both reads)" 1
+has out.txt "scrollToText: 'Target' came into view at 170 4587 and the swipes took it out of view again - it is not on the screen now"
+count_is idb/log "ui swipe" 8
+verdict
+
+# A blind swipe that moved the content while the frame of the app and a header
+# stayed: the line says the move of the rows that moved, not 0 (#220).
+ios_case scroll-lost-note-ios-blind-header
+tree "$case_dir/idb/desc-1.json" "$(ielf Application application App 0 0 402 874)" "$(ielf StaticText text Header 20 180 300 40)" \
+  "$(ielf StaticText text A 20 300 300 40)" "$(ielf StaticText text B 20 500 300 40)" "$(ielf StaticText text C 20 700 300 40)" \
+  "$(ielf StaticText text Target 20 4567 300 40)"
+tree "$case_dir/idb/desc-2.json" "$(ielf Application application App 0 0 402 874)" "$(ielf StaticText text Header 20 180 300 40)" \
+  "$(ielf StaticText text C 20 350 300 40)" "$(ielf StaticText text D 20 550 300 40)" "$(ielf StaticText text E 20 750 300 40)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
+run_ios "$case_dir/flow.json"
+begin "lost: a blind swipe that moved the content under a header that stayed says the move, not 0"
+status_is 1; count_is out.txt "· target lost after a blind swipe - it was at 170 4587, screen 402 x 874; no list in the read before the swipe; screen rows 200..720 -> 200..770, moved -350 (1 row), 2 rows did not move" 1
+verdict
+
+# Lost on the last of the eight blind swipes: the lookup after the loop says it,
+# once.
+ios_case scroll-lost-note-last
+for k in 1 2 3 4 5 6 7 8; do
+  tree "$case_dir/idb/desc-$k.json" "$(ielf StaticText text Title 20 300 300 40)" "$(ielf StaticText text Target 20 4567 300 40)"
+done
+tree "$case_dir/idb/desc-9.json" "$(ielf StaticText text Title 20 300 300 40)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
+run_ios "$case_dir/flow.json"
+begin "lost: an element lost on the last swipe is said by the lookup after the swipes"
+status_is 1; count_is out.txt "· target lost after a blind swipe" 1; ireads_are 9
+has out.txt "came into view at 170 4587 and the swipes took it out of view again"
+count_is idb/log "ui swipe" 8
+verdict
 
 # A lazy list holds no row below the fold: the full read changes nothing.
 helper_case scroll-dist-lazy
