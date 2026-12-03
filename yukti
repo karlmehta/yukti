@@ -4676,7 +4676,7 @@ scroll_to(){ local t0 st=0; t0="$(now)"; SCROLL_N=0; SWIPED_BY=adb; SWIPE_FAR=""
   scroll_search "$@" || st=$?
   printf '  · search %s swipes %d ms\n' "$SCROLL_N" $(( ($(us_of "$(now)") - $(us_of "$t0")) / 1000 )) >&2
   return "$st"; }
-scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrollToText}" grow="${5:-$SCROLL_GROW_WAIT}" mode="${6:-text}" xy c lo hi blo bhi m w h seen="" nudge st probe prev="" ctl=0 ended="" flat="" kb="" end0="" far t1 tn waited=0 tw="" budget exp="" lost="" backed="" nofar="" bdir dmode="" dprev="" dlen=0 dlast="" k100=100 full r e aim want dprobe dkeep dt dk above=""
+scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrollToText}" grow="${5:-$SCROLL_GROW_WAIT}" mode="${6:-text}" xy c lo hi blo bhi m w h seen="" nudge st probe prev="" ctl=0 ended="" flat="" kb="" end0="" far t1 tn waited=0 tw="" budget exp="" lost="" backed="" nofar="" bdir dmode="" dprev="" dlen=0 dlast="" k100=100 full r e aim want dprobe dkeep dt dk above="" had="" lsw=""
   case "$dir" in up|down|left|right) ;; *) die "$verb: '$dir' is not a direction - use up, down, left or right";; esac
   case "$dir" in down) bdir=up;; up) bdir=down;; left) bdir=right;; right) bdir=left;; esac
   set -- $(screen_wh); w="${1:-$BASIS_W}"; h="${2:-$BASIS_H}"
@@ -4699,6 +4699,8 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
     # change in between. Emptied before the swipe, as in dismiss.
     HELD_TREE=""; HELD_TREE="$(ui)" || exit 1
     st=0; xy="$(find_el "$lbl" "$mode")" || st=$?; [ "$st" -eq 0 ] || { HELD_TREE=""; lookup_die "$st"; }
+    [ -n "$xy" ] || [ -z "$had" ] || [ -z "$lsw" ] || lost_note "$had" "$lsw" "$dir" "$w" "$h"
+    had="$xy"; lsw=""
     nudge="$dir"; [ -z "$lost$above" ] || nudge="$bdir"
     if [ -n "$xy" ]; then
       # Found on the way back: the way back is over, and where to swipe now is
@@ -4844,12 +4846,13 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
       # On the way back the lost seam stays: blind swipes go back as well, and
       # their eight are the search's last.
       flat=$(( ${flat:-0} + 1 )); prev=""; ctl=0; exp=""; SCROLL_N=$(( SCROLL_N + 1 ))
-      scroll "$nudge"; pause_s 0.6 scroll
+      lsw=blind; scroll "$nudge"; pause_s 0.6 scroll
       [ "$flat" -ge "$SCROLL_TRIES_BLIND" ] && break
       continue
     fi
     flat=""
     set -- $probe
+    lsw="$1 $2 $3"
     if [ -n "$prev" ] && same_rows "$prev" "$1 $2 $3"; then
       if [ "$ctl" = 1 ] && [ -n "$lost$above" ]; then
         # On the way back the list stopped at its start without the lost seam
@@ -4890,7 +4893,12 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
   # here as it is inside the loop, because the last swipe of the loop can be the
   # one that placed it: without this test such an element would be reported as
   # "never landed clear" while sitting exactly where it was asked to be.
-  st=0; xy="$(find_el "$lbl" "$mode")" || st=$?; [ "$st" -eq 0 ] || lookup_die "$st"
+  # The tree is held for this read as well: when the element is lost on the last
+  # swipe, the line about it reads the list from the same tree.
+  HELD_TREE=""; HELD_TREE="$(ui)" || exit 1
+  st=0; xy="$(find_el "$lbl" "$mode")" || st=$?; [ "$st" -eq 0 ] || { HELD_TREE=""; lookup_die "$st"; }
+  [ -n "$xy" ] || [ -z "$had" ] || [ -z "$lsw" ] || lost_note "$had" "$lsw" "$dir" "$w" "$h"
+  HELD_TREE=""
   if [ -n "$xy" ]; then
     printf '%s' "$xy"
     case "$dir" in up|down) c="${xy##* }";; *) c="${xy%% *}";; esac
@@ -4901,6 +4909,33 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
   if [ -n "$seen" ]; then printf '%s' "$seen"; return 5; fi
   [ -n "$flat" ] && return 8
   return 7; }
+# The element was in the read before the swipe and is not in the read after it
+# (#196). Where it went is not known, so the line says what can be seen: where
+# the element was, and the first and last row of the list before the swipe and
+# after it - hashes of their labels and where they stood on the axis, as two
+# reads compare them (same_rows). The list after is the one that held the
+# element where it was: with no element on the screen list_probe would take the
+# largest list, which may be another. Same rows: how far they moved. After a
+# blind swipe there was no list to say it by, and the line says that instead,
+# with the screen the element was measured against (#220). To stderr: the search
+# runs inside a command substitution. Called with the tree of the read held.
+lost_note(){ local was="$1" before="$2" d="$3" w="$4" h="$5" after="" a
+  if [ "$before" = blind ]; then
+    printf '  · target lost after a blind swipe - it was at %s, screen %s x %s, no list in the dump\n' "$was" "$w" "$h" >&2
+    return 0
+  fi
+  after="$(list_probe "$d" "$was" "$w" "$h" "" "")" || after=""
+  set -- $before
+  if [ -z "$after" ]; then
+    printf '  · target lost after the swipe - it was at %s; rows %s %s..%s, now no list in the dump\n' "$was" "$1" "$2" "$3" >&2
+    return 0
+  fi
+  # The first three fields of each: the rows, the first and the last position.
+  set -- $before $after
+  if [ "$1" = none ] || [ "$4" = none ]; then a="no labelled rows to compare"
+  elif [ "$1" = "$4" ]; then a="same rows, moved $(( $5 - $2 ))"
+  else a="other rows"; fi
+  printf '  · target lost after the swipe - it was at %s; rows %s %s..%s -> %s %s..%s, %s\n' "$was" "$1" "$2" "$3" "$4" "$5" "$6" "$a" >&2; }
 # The share of a swipe the element travelled, when it is not one a list moves
 # by (#116, scroll_search). Kept in hundredths: bash counts in whole numbers.
 ratio_note(){ local v="$1" s=""; [ "$v" -ge 0 ] || { s=-; v=$(( -v )); }

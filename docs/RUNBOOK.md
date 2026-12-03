@@ -827,6 +827,17 @@ back`, #122): the search leaves the distance swipes and goes back with the usual
 short swipes until the element is on the screen. A way back that reaches the
 start of the list without it turns forward again, as the way back after a list
 that ran past does.
+When an element that was in the read before a swipe is not in the read after
+it, the search says so in one line (#196): where the element was, and the first
+and the last row of the list before and after the swipe - a hash of their
+labels and where they stood on the axis, the pair the search compares to tell a
+list that moved. `· target lost after the swipe - it was at 540 1900; rows
+3f2a9c0d11e7 300..2100 -> 3f2a9c0d11e7 260..2060, same rows, moved -40`; other
+first and last rows say `other rows`, and a list gone from the tree says `now no
+list in the dump`. After a blind swipe there is no list to say it by: `· target
+lost after a blind swipe - it was at 170 4587, screen 402 x 874, no list in the
+dump` (#220). The line changes no swipe and no verdict; it is there to show why
+an element was lost.
 Searching up, left or right, without the helper and on iOS is as it was.
 Without the helper, and on iOS, a swipe lets go at the speed it moved and the
 list runs on a little, so the swipe stays at 40%. Each swipe prints how it went
