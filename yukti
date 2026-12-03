@@ -566,8 +566,8 @@ helper_full_tree(){ local d sid out="" rc=0 t0 n ms; d="$(run_dir)"; t0="$(now)"
     helper_connect >/dev/null 2>&1 || true
   fi
   # A read, for the time by kind (#213), whether it gave a tree or not.
-  if [ "$rc" -ne 0 ]; then printf '  · full tree not read (helper: rc %s)\n' "$rc" >&2
-    time_add read $(( ($(us_of "$(now)") - $(us_of "$t0")) / 1000 )); return 1; fi
+  if [ "$rc" -ne 0 ]; then ms=$(( ($(us_of "$(now)") - $(us_of "$t0")) / 1000 ))
+    printf '  · full tree not read (helper: rc %s) %d ms\n' "$rc" "$ms" >&2; time_add read "$ms"; return 1; fi
   n="$(printf '%s' "$out" | grep -o '<node' | wc -l | tr -d ' ' || true)"
   ms=$(( ($(us_of "$(now)") - $(us_of "$t0")) / 1000 ))
   printf '  · full tree %s nodes %d ms\n' "$n" "$ms" >&2; time_add read "$ms"

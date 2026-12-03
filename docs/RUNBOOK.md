@@ -31,8 +31,11 @@ once per read. Each connect prints `· idb connect N ms`, a refused one adds
 Where the rest of a flow's time goes (#213), on both platforms: every action
 prints `· tap|swipe|key <tool> N ms`, typing prints one `· text <tool> N ms,
 K command(s)` line a step (never the characters), and each fixed pause of the
-engine `· pause <reason> N ms`. The flow ends with `time by kind: ...`, and its
-JUnit file carries `time-read`, `time-action`, `time-point` (the describe-point
+engine `· pause <reason> N ms`. A command run with its errors hidden (the iOS
+describe-point, the Done tap, the drag above the keyboard) prints no line, but
+its time is counted. The flow ends with `time by kind: ...` - except a flow
+that fails on `scrollToText` or `scrollToId`, which loses its end lines (#218) -
+and its JUnit file carries `time-read`, `time-action`, `time-point` (the describe-point
 before an iOS tap), `time-lookup` (the parse of a tree for an element),
 `time-pause` and `time-other` (what is left), in ms; together they are the
 flow's time.
@@ -813,7 +816,7 @@ the fold and is searched as before. The search leaves the distance swipes, and
 goes on as before, when a swipe moved nothing; when only
 the full tree has it on the screen (`· distance scroll: the full tree has the
 element on the screen`); when the full read failed (`· full tree not read
-(helper: rc N)`); and when the list ran past the swipe, which is caught the same
+(helper: rc N) M ms`); and when the list ran past the swipe, which is caught the same
 way (`... going back (distance)`). An element that moved less than half or more
 than one and a half of the swipe is said (`· distance scroll ratio ... out of
 range - using 1`), the next swipe is not corrected by it, and the distance

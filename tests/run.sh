@@ -2921,6 +2921,7 @@ flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
 run_helper flow "$case_dir/flow.json"
 begin "distance: a helper that died on the full read is started again, once, and the swipe is its"
 status_is 0; has out.txt "· full tree not read (helper: rc 2)"; count_is adb/log "am instrument" 1
+grep -qE '^  · full tree not read \(helper: rc 2\) [0-9]+ ms$' "$case_dir/out.txt" || no "the failed full read does not say its ms"
 value_is adb/sessions 2; gestures_are 1; lacks adb/log "input swipe"; file_absent adb/dumps
 verdict; helper_done
 
@@ -7738,14 +7739,38 @@ tree "$case_dir/idb/desc-1.json" '{"type":"ScrollView","role_description":"scrol
   '{"type":"StaticText","role_description":"text","AXLabel":"Row 2","frame":{"x":20,"y":600,"width":300,"height":40}}'
 tree "$case_dir/idb/desc-2.json" '{"type":"ScrollView","role_description":"scroll view","AXLabel":"","frame":{"x":0,"y":100,"width":402,"height":700}}' \
   '{"type":"StaticText","role_description":"text","AXLabel":"Target","frame":{"x":20,"y":400,"width":300,"height":40}}'
-printf '0.3' > "$case_dir/idb/swipe-delay"
+printf '0.6' > "$case_dir/idb/swipe-delay"
 flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
 run_ios "$case_dir/flow.json"
-begin "time by kind, iOS: the swipe of a search is one action, and its line keeps its form"
-status_is 0; count_is idb/log "ui swipe" 1; at_least time-action 300; under time-action 600
+begin "time by kind, iOS: the swipe of a search is one action, and its lines keep their form"
+status_is 0; count_is idb/log "ui swipe" 1; at_least time-action 600; under time-action 1200
 [ "$(grep -cE '^  · swipe idb [0-9]+ ms$' "$case_dir/out.txt")" = 1 ] || no "not one swipe line in its old form"
+grep -qE '^  · search 1 swipes [0-9]+ ms$' "$case_dir/out.txt" || no "no search line in its old form"
 kinds_add_up
 verdict
+
+# The helper's full read of the tree is a read: time-read is the ms of every
+# read line and of the full tree line, so a full read left out of the totals
+# shows as a gap between the log and the property.
+helper_case time-helper-read
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(hlist @1)"
+helper_screen "$case_dir/adb/helper-2.xml" "$(hlist @9)"
+helper_screen "$case_dir/adb/helper-3.xml" "$(hlist @17 Target 1100)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
+run_helper flow "$case_dir/flow.json"
+begin "time by kind, helper: the full read of the tree is counted as a read"
+status_is 0; count_is out.txt "· full tree " 1
+"$PY3" - "$case_dir/out.txt" "$(prop time-read)" <<'PY' || no "time-read is not the sum of the read and full tree lines"
+import re, sys
+t = 0
+for l in open(sys.argv[1]):
+    m = re.match(r"  · (?:read|full tree) .*?(\d+) ms$", l.rstrip("\n"))
+    if m: t += int(m.group(1))
+sys.exit(0 if t > 0 and str(t) == sys.argv[2] else 1)
+PY
+kinds_add_up
+verdict; helper_done
 
 # The lines that were there keep their words: a reader of old logs and of new
 # ones counts them the same way.
@@ -7755,6 +7780,7 @@ flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "go" }'
 run_flow "$case_dir/flow.json"
 begin "time by kind: the read line is as it was"
 status_is 0; grep -qE '^  · read dump [0-9]+ ms$' "$case_dir/out.txt" || no "no read line in its old form"
+kinds_add_up
 verdict
 
 nf="$(not_found)"; [ -z "$nf" ] || { fail=$((fail + 1)); printf 'FAIL after the last case\n     %s\n' "$nf"; }
