@@ -3546,6 +3546,7 @@ flow_file "$case_dir/flow.json" "$ANYOPT" '{ "do": "wait", "value": "0", "title"
 run_flow "$case_dir/flow.json"
 begin "waitForId with a list, optional: a screen that cannot be read still stops the flow"
 status_is 1; fake_used; red_is error DeviceError 0 1; lacks out.txt "the step after"; lacks out.txt "optional, the flow goes on"
+has out.txt "waiting for 'tab-today' or 'email-input'"
 verdict
 
 # Three ids, a read slower than the timeout: one poll. One read for it and one
@@ -3576,6 +3577,35 @@ flow_file "$case_dir/flow.json" '{ "do": "waitForId", "value": ["tab-today", "em
 run_flow "$case_dir/flow.json"
 begin "waitForId with a list under a condition that does not hold: the report names the ids, valid XML"
 status_is 0; fake_used; has res/flow.xml "name=\"01 waitForId 'tab-today' or 'email-input'\""; xml_valid res/flow.xml
+verdict
+
+# A tree that answers but cannot be judged is not "not there" either: a blank
+# iOS tree, an Android tree without bounds - the timeout stops the flow, never a skip.
+ios_case ios-any-blank-optional
+tree "$case_dir/idb/desc-1.json" "$IAPP"; : > "$case_dir/idb/blank"; : > "$case_dir/idb/blank-sticky"
+flow_file "$case_dir/flow.json" "$ANYOPT" '{ "do": "wait", "value": "0", "title": "the step after" }'
+run_ios "$case_dir/flow.json"
+begin "waitForId with a list on iOS, optional: a blank tree stops the flow, it is not a skip"
+status_is 1; lacks out.txt "optional, the flow goes on"; lacks out.txt "the step after"
+has out.txt "waitFor id FAILED after 1s waiting for 'tab-today' or 'email-input': the app did not answer the accessibility request in time"
+verdict
+
+dev_case any-nobounds-optional
+printf '<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><hierarchy rotation="0"><node index="0" text="" resource-id="com.example:id/tab-today" class="x" package="com.example" content-desc="" /></hierarchy>\n' > "$case_dir/adb/dump-1.xml"
+flow_file "$case_dir/flow.json" "$ANYOPT" '{ "do": "wait", "value": "0", "title": "the step after" }'
+run_flow "$case_dir/flow.json"
+begin "waitForId with a list, optional: a tree that cannot be judged stops the flow, it is not a skip"
+status_is 1; fake_used; lacks out.txt "optional, the flow goes on"; lacks out.txt "the step after"
+has out.txt "waiting for 'tab-today' or 'email-input'"
+verdict
+
+# The report cuts a long value at 60 characters; the id that came is said after the cut.
+dev_case any-long-names
+screen "$case_dir/adb/dump-1.xml" "$IDROOT" "$(idnode home-today-tab-bar-item 0 2200 1080 2400)"
+flow_file "$case_dir/flow.json" '{ "do": "waitForId", "value": ["onboarding-welcome-continue-button", "home-today-tab-bar-item"], "timeout": 1 }'
+run_flow "$case_dir/flow.json"
+begin "waitForId with a list of long ids: the report still names the id that came"
+status_is 0; fake_used; has res/flow.xml "... -&gt; 'home-today-tab-bar-item'"; xml_valid res/flow.xml
 verdict
 
 IANYTAB="$(iel tab-today Button Today 0 800 100 60)"; IANYMAIL="$(iel email-input TextField Email 40 300 300 40)"
@@ -3615,7 +3645,7 @@ expect "check: a list of ids on waitForId builds, a variable in it filled" 0 " -
 any_refused(){ new_case "any-$1"; flow_file "$case_dir/flow.json" "$2"
   expect "check: $3" 1 "$4" check "$case_dir/flow.json"; }
 any_refused tapid '{ "do": "tapId", "value": ["a", "b"] }' "a list on a step other than waitForId is refused" \
-  "step 1 'tapId': \"value\" is a list - only waitForId takes one"
+  "step 1 'tapId': \"value\" is a list, and only waitForId takes one"
 any_refused empty '{ "do": "waitForId", "value": [] }' "an empty list is refused" "\"value\" is an empty list"
 any_refused blank '{ "do": "waitForId", "value": ["a", " "] }' "an empty id in the list is refused" "\"value\" has an empty id in its list"
 any_refused twice '{ "do": "waitForId", "value": ["a", "b", "a"] }' "an id named twice is refused" "\"value\" names 'a' twice"
@@ -3627,7 +3657,14 @@ any_refused sep '{ "do": "waitForId", "value": ["a", "b\u001ec"] }' "an id with 
 any_refused sep-one '{ "do": "waitForId", "value": "a\u001eb" }' "one id with the separator in it is refused" \
   "\"value\" contains a character the runner separates ids with"
 any_refused in '{ "do": "waitFor", "value": ["a", "b"] }' "a list on waitFor by text is refused" \
-  "step 1 'waitFor': \"value\" is a list - only waitForId takes one"
+  "step 1 'waitFor': \"value\" is a list, and only waitForId takes one"
+any_refused newline '{ "do": "waitForId", "value": ["a\nb", "tab-today"] }' "an id with a line break in it is refused" \
+  "id 'a b' has a line break in it"
+new_case any-sep-variable
+flow_file "$case_dir/flow.json" '{ "do": "waitForId", "value": "${YUKTI_TEST_ANY}" }'
+expect "check: one id whose variable brings the separator in is refused" 1 \
+  "\"value\" contains a character the runner separates ids with" \
+  env YUKTI_TEST_ANY="a$(printf '\036')b" "$YUKTI" flow --check "$case_dir/flow.json"
 
 # ── a crashed app, not a missing element (#63) ───────────────────────────────
 # After a failed step the engine asks the device whether the app of this run

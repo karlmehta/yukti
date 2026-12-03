@@ -5056,9 +5056,11 @@ for line in read(rec).split("\n"):
     src = parts[7] if len(parts) > 7 else ""
     title = parts[8] if len(parts) > 8 else ""
     kind = parts[9] if len(parts) > 9 else ""
+    # The eleventh is the id that ended a wait for the first of several (#215).
+    found = parts[10] if len(parts) > 10 else ""
     steps.append({"i": int(num(i)), "verb": verb, "value": value,
                   "t": max(0.0, num(s1) - num(s0)), "art": art, "skip": skip, "src": src,
-                  "title": title, "kind": kind})
+                  "title": title, "kind": kind, "found": found})
 
 failing = None
 if int(num(st)) != 0:
@@ -5414,6 +5416,9 @@ def shown(step):
     if verb in ("type", "clearText"):
         value = "%d chars" % len(value) if value else ""
     if len(value) > 60: value = value[:57] + "..."
+    # The id that ended a wait for the first of several (#215) goes after the
+    # cut: a long list must not cut away the one fact the reader looks for.
+    if step.get("found"): value += " -> '%s'" % step["found"]
     # A step with a title is named by it: the reader of a failed run needs what
     # the step was for, not the id it tapped. The value stays after it, shown as
     # it is without a title: a block included by two flows with different
@@ -5893,7 +5898,7 @@ FLOW_VERBS="launch stopApp clearState background foreground relaunch openUrl set
 # A step's value as the report and the record show it: on one line, and a list
 # of ids (#215) as the words the console uses - the separator between them is a
 # control character, which XML 1.0 does not allow even escaped.
-step_said(){ case "$1 $2" in "waitForId "*"$IDS_SEP"*) ids_said "$2";; *) printf '%s' "${2//[$'\n\r']/ }";; esac; }
+step_said(){ case "$1 $2" in "waitForId "*"$IDS_SEP"*) ids_said "${2//[$'\n\r']/ }";; *) printf '%s' "${2//[$'\n\r']/ }";; esac; }
 flow_skip(){ local n="${1:-1}" why="$2" i=0 d v xx yy mm tt dd ee ss si wc ws bx tl op t
   why="${why//[$'\n\r']/ }"
   while [ "$i" -lt "$n" ] && IFS=$'\x1f' read -r -d '' d v xx yy mm tt dd ee ss si wc ws bx tl op <&3; do
@@ -6174,12 +6179,12 @@ def optional_of(step, at):
 def ids_of(step, at, scope, src):
     verb, v = step.get("do", ""), step.get("value")
     if not isinstance(v, list):
-        if verb == "waitForId" and isinstance(v, str) and any(ch in v for ch in (KV, CSEP)):
+        if verb == "waitForId" and isinstance(v, str) and any(ch in fill(v, scope, at, bool(src)) for ch in (KV, CSEP)):
             fail('%s: "value" contains a character the runner separates ids with' % at)
         return None
     if verb != "waitForId":
-        fail('%s: "value" is a list - only waitForId takes one, a list of ids to '
-             'wait for the first of; step \'%s\' takes one value' % (at, verb))
+        fail('%s: "value" is a list, and only waitForId takes one - a list of '
+             'ids to wait for the first of' % at)
     if not v:
         fail('%s: "value" is an empty list - name the ids to wait for' % at)
     for k in ("index", "in") + STATE_KEYS:
@@ -6196,6 +6201,10 @@ def ids_of(step, at, scope, src):
         if any(ch in x for ch in (SEP, END, KV, CSEP)):
             fail("%s: id '%s' contains a character the runner separates fields "
                  "or ids with" % (at, x.replace(CSEP, " ").replace(KV, " ")))
+        # An id is one word of the app's markup; a line break in one is a typo,
+        # and it would cut the step's record and the report's line in two.
+        if "\n" in x or "\r" in x:
+            fail("%s: id '%s' has a line break in it" % (at, " ".join(x.split())))
         if x in out:
             fail("%s: \"value\" names '%s' twice" % (at, x))
         out.append(x)
@@ -6872,9 +6881,8 @@ PY
       # was an optional wait that ended without its element: then the seventh
       # holds what the wait found and the tenth says it was that kind of skip.
       # The ninth is the step's title, empty when it has none.
-      # A wait for the first of several ids says which one ended it (#215).
-      [ -z "$FLOW_FOUND" ] || rval="$rval -> '$FLOW_FOUND'"
-      printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$FLOW_IDX" "$do_" "$rval" "$FLOW_S0" "$(now)" "$FLOW_ART" "${FLOW_OPT_MISS//[$'\n\r']/ }" "${src//[$'\n\r']/ }" "$ttl" "${FLOW_OPT_MISS:+optional}" >> "$FLOW_REC"
+      # The eleventh is the id that ended a wait for the first of several (#215).
+      printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$FLOW_IDX" "$do_" "$rval" "$FLOW_S0" "$(now)" "$FLOW_ART" "${FLOW_OPT_MISS//[$'\n\r']/ }" "${src//[$'\n\r']/ }" "$ttl" "${FLOW_OPT_MISS:+optional}" "${FLOW_FOUND//[$'\n\r']/ }" >> "$FLOW_REC"
   done
   exec 3<&-
   export YUKTI_STEP_SRC=""
