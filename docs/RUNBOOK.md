@@ -841,7 +841,13 @@ all while the element left it. `no row in both reads` is a list that moved
 further than the screen, a list whose rows changed, or a list with no row on
 the screen (`-> none`); a list gone from the tree says `now no list in the
 dump`. Rows whose label two of them carry are left out. Rows are told by a hash
-of their label, and no label is printed. After a
+of their label, and no label is printed. A list that moved also gets the move
+against the finger of the swipe that lost the element (`, x1.45 the 916 px
+swipe`), and, when the element itself says more - from where it was to the edge
+of the list it left by - a floor: `; the element left the list: at least 2018,
+x2.20`. Both are estimates of the device's inertia, not a measurement: the
+shared rows can say less than the list moved, and an element can leave the tree
+without the list moving it. The trees of the run settle it. After a
 blind swipe (no list in the read before it) the rows are the labelled elements
 of the whole screen, and the line says whether the screen moved: `· target lost
 after a blind swipe - it was at 170 4587, screen 402 x 874; no list in the read
