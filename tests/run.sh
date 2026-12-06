@@ -2909,8 +2909,68 @@ run_helper flow "$case_dir/flow.json"
 begin "lost: an element gone after the swipe into the band is said, with how far the list moved"
 status_is 0; count_is out.txt "· target lost after the swipe" 1
 lost_line_is "540 1900" "300..2100 -> 300..2100, moved -800 (5 rows in both reads)"
-count_is out.txt "· going back up, against the swipe that lost the target (1 of 2)" 1
+count_is out.txt "moved -800 (5 rows in both reads), x1.00 the 800 px swipe" 1
+count_is out.txt "· going back up, against the swipe that lost the target (1 of 3)" 1
 gestures_are 2; gesture_line 1 540 1500 540 700; gesture_line 2 540 700 540 1500
+verdict; helper_done
+
+# The same swipe, and the list ran on twice as far as the finger - the inertia
+# of a phone. The line gives it against the finger.
+helper_case scroll-lost-note-inertia
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(hlist @1 Target 1900)"
+helper_screen "$case_dir/adb/helper-2.xml" "$(hlist @9)"
+helper_screen "$case_dir/adb/helper-3.xml" "$(hlist @13 Target 1100)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "lost: a list that ran on past the finger says how many times the swipe it moved"
+status_is 0; count_is out.txt "· target lost after the swipe" 1
+count_is out.txt "moved -1600" 1; count_is out.txt ", x2.00 the 800 px swipe" 1
+verdict; helper_done
+
+# The shared rows say less than the element does: the rows moved 800, yet the
+# element at 1900 left a list that starts at 200 (a device run: rows 1326 for an
+# element at 2332 gone over a list top at 314). The line gives the floor from
+# the element beside the rows' move, never instead of it.
+helper_case scroll-lost-note-floor
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(hlist @1 Target 1900)"
+helper_screen "$case_dir/adb/helper-2.xml" "$(hlist @5)"
+helper_screen "$case_dir/adb/helper-3.xml" "$(hlist @13 Target 1100)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "lost: when the element says the list went further than its rows do, the line gives that floor too"
+status_is 0
+l="$(grep -F "target lost after the swipe" "$case_dir/out.txt")"
+case "$l" in *"moved -800 (5 rows in both reads), x1.00 the 800 px swipe; the element left the list: at least "*", x"*) ;; *) no "lost line: $l";; esac
+"$PY3" - "$l" <<'PY' || no "the floor is not where the element was less the top of the list: $l"
+import re, sys
+m = re.search(r"it was at \d+ (\d+);.*at least (\d+), x(\d+)\.(\d+)$", sys.argv[1])
+was, k, r = int(m.group(1)), int(m.group(2)), int(m.group(3)) * 100 + int(m.group(4))
+assert 1500 <= k <= was - 200 and abs(r - round(k * 100 / 800)) <= 1, (was, k, r)
+PY
+verdict; helper_done
+
+# Lost after the control swipe (two reads with the same rows, then the shorter,
+# slower one): the finger in the line is the control's, on the axis it moved.
+helper_case scroll-lost-note-control
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(hlist @1 Target 1900)"
+helper_screen "$case_dir/adb/helper-2.xml" "$(hlist @1 Target 1900)"
+helper_screen "$case_dir/adb/helper-3.xml" "$(hlist @5)"
+helper_screen "$case_dir/adb/helper-4.xml" "$(hlist @13 Target 1100)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "lost: after the control swipe the line measures against the control's finger"
+status_is 0; count_is out.txt "· target lost after the swipe" 1
+"$PY3" - "$case_dir/adb/actions" "$(grep -F "target lost after the swipe" "$case_dir/out.txt")" <<'PY' || no "the finger in the line is not the control swipe's length on y"
+import json, re, sys
+l = open(sys.argv[1]).read().splitlines()
+g = lambda n: [x for x in json.loads(l[n])["actions"][0]["actions"] if x["type"] == "pointerMove"]
+d = lambda n: abs(g(n)[-1]["y"] - g(n)[0]["y"])
+f = int(re.search(r"the (\d+) px swipe", sys.argv[2]).group(1))
+assert d(1) != d(0) and abs(f - d(1)) <= 2, (d(0), d(1), f, sys.argv[2])
+PY
 verdict; helper_done
 
 # The list did not move, and the element - its last row - is gone: moved 0, not
@@ -3093,27 +3153,48 @@ helper_screen "$case_dir/adb/helper-3.xml" "$(lbox "$(lrow Target 1100)" "$(lrow
 flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
 run_helper flow "$case_dir/flow.json"
 begin "back: an element lost below the screen after a swipe up is searched for down"
-status_is 0; count_is out.txt "· going back down, against the swipe that lost the target (1 of 2)" 1
+status_is 0; count_is out.txt "· going back down, against the swipe that lost the target (1 of 3)" 1
 gestures_are 2; gesture_line 1 540 1100 540 1900; gesture_line 2 540 1100 540 300
 verdict; helper_done
 
-# Lost three times: two ways back, then the search stops with the failure of an
-# element the swipes took out of view, and says how many ways back it went.
+# Lost four times: three ways back, then the search stops with the failure of an
+# element the swipes took out of view, and says how many ways back it went. The
+# way back is as long as the swipe that lost the element, and each approach after
+# it half as long as the one before (#196 step 3): 800, 400, 200, 100.
 helper_case scroll-back-limit
 : > "$case_dir/adb/running"
-for k in 1 3 5; do
+for k in 1 3 5 7; do
   helper_screen "$case_dir/adb/helper-$k.xml" "$(lbox "$(lrow "Row $k" 300)" "$(lrow Target 1900)")"
   helper_screen "$case_dir/adb/helper-$(( k + 1 )).xml" "$(lbox "$(lrow "Row $(( k + 1 ))" 300)")"
 done
 flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
 run_helper flow "$case_dir/flow.json"
-begin "back: lost a third time, the search stops after two ways back"
-status_is 1; count_is out.txt "· target lost after the swipe" 3
-count_is out.txt "against the swipe that lost the target (1 of 2)" 1; count_is out.txt "against the swipe that lost the target (2 of 2)" 1
-count_is out.txt "· target lost again after 2 ways back - the search stops" 1
+begin "back: lost a fourth time, the search stops after three ways back"
+status_is 1; count_is out.txt "· target lost after the swipe" 4
+count_is out.txt "against the swipe that lost the target (1 of 3); the next approach is 400 px" 1
+count_is out.txt "against the swipe that lost the target (2 of 3); the next approach is 200 px" 1
+count_is out.txt "against the swipe that lost the target (3 of 3); the next approach is 100 px" 1
+count_is out.txt "· target lost again after 3 ways back - the search stops" 1
 has out.txt "scrollToText: 'Target' came into view at 540 1900 and the swipes took it out of view again - it is not on the screen now"
-gestures_are 5; gesture_line 1 540 1900 540 1100; gesture_line 2 540 800 540 1600; gesture_line 3 540 1900 540 1100
-gesture_line 4 540 800 540 1600; gesture_line 5 540 1900 540 1100
+gestures_are 7; gesture_line 1 540 1900 540 1100; gesture_line 2 540 800 540 1600; gesture_line 3 540 1900 540 1500
+gesture_line 4 540 800 540 1200; gesture_line 5 540 1900 540 1700; gesture_line 6 540 800 540 1000
+gesture_line 7 540 1900 540 1800
+verdict; helper_done
+
+# Lost once, back, and the half-length approach brings it into the band (#196
+# step 3): on a phone whose list runs on past the finger the same 800 px would
+# carry it past the band again.
+helper_case scroll-back-half
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(lbox "$(lrow Top 300)" "$(lrow Target 1900)")"
+helper_screen "$case_dir/adb/helper-2.xml" "$(lbox "$(lrow Other 300)")"
+helper_screen "$case_dir/adb/helper-3.xml" "$(lbox "$(lrow Top 300)" "$(lrow Target 1900)")"
+helper_screen "$case_dir/adb/helper-4.xml" "$(lbox "$(lrow Top 300)" "$(lrow Target 1500)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "back: after the way back the approach is half the swipe that lost the element"
+status_is 0; count_is out.txt "the next approach is 400 px" 1
+gestures_are 3; gesture_line 1 540 1900 540 1100; gesture_line 2 540 800 540 1600; gesture_line 3 540 1900 540 1500
 verdict; helper_done
 
 # Seen and lost, the swipes are short to the end of the step: the list going
@@ -3145,9 +3226,10 @@ tree "$case_dir/idb/desc-3.json" "$(ielf ScrollView "scroll view" "" 0 100 402 7
 flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
 run_ios "$case_dir/flow.json"
 begin "back: on iOS an element lost from a list is searched for against the swipe"
-status_is 0; count_is out.txt "· going back up, against the swipe that lost the target (1 of 2)" 1
+status_is 0; count_is out.txt "· going back up, against the swipe that lost the target (1 of 3)" 1
 count_is idb/log "ui swipe" 2
-has idb/log "170 420 170 716"
+# The way back is as long as the swipe that lost it (281 pt), #196 step 3.
+has idb/log "170 420 170 139"; has idb/log "170 420 170 701"
 verdict
 
 hbox(){ printf '<android.widget.HorizontalScrollView index="0" package="com.example" class="android.widget.HorizontalScrollView" text="" resource-id="com.example:id/row" scrollable="true" bounds="[0,800][1080,1100]" displayed="true">%s</android.widget.HorizontalScrollView>' "$*"; }
@@ -3162,13 +3244,20 @@ helper_screen "$case_dir/adb/helper-3.xml" "$(hbox "$(htile Target 540)" "$(htil
 flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "direction": "right", "edges": "clear" }'
 run_helper flow "$case_dir/flow.json"
 begin "back: sideways, an element lost after a swipe right is searched for left"
-status_is 0; count_is out.txt "· going back left, against the swipe that lost the target (1 of 2)" 1
+status_is 0; count_is out.txt "· going back left, against the swipe that lost the target (1 of 3)" 1
 "$PY3" - "$case_dir/adb/actions" <<'PY' || no "gesture 2 does not go back (finger left to right)"
 import json, sys
 l = open(sys.argv[1]).read().splitlines()
 g = lambda n: [x for x in json.loads(l[n])["actions"][0]["actions"] if x["type"] == "pointerMove"]
 assert len(l) == 2
 assert g(0)[0]["x"] > g(0)[-1]["x"] and g(1)[0]["x"] < g(1)[-1]["x"]
+PY
+"$PY3" - "$case_dir/adb/actions" <<'PY' || no "the way back is not the length of the swipe that lost the element, on x"
+import json, sys
+l = open(sys.argv[1]).read().splitlines()
+g = lambda n: [x for x in json.loads(l[n])["actions"][0]["actions"] if x["type"] == "pointerMove"]
+d = lambda n: abs(g(n)[-1]["x"] - g(n)[0]["x"])
+assert d(0) > 0 and abs(d(1) - d(0)) <= 2, (d(0), d(1))
 PY
 verdict; helper_done
 

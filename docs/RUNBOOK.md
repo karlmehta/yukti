@@ -841,7 +841,13 @@ all while the element left it. `no row in both reads` is a list that moved
 further than the screen, a list whose rows changed, or a list with no row on
 the screen (`-> none`); a list gone from the tree says `now no list in the
 dump`. Rows whose label two of them carry are left out. Rows are told by a hash
-of their label, and no label is printed. After a
+of their label, and no label is printed. A list that moved also gets the move
+against the finger of the swipe that lost the element (`, x1.45 the 916 px
+swipe`), and, when the element itself says more - from where it was to the edge
+of the list it left by - a floor: `; the element left the list: at least 2018,
+x2.20`. Both are estimates of the device's inertia, not a measurement: the
+shared rows can say less than the list moved, and an element can leave the tree
+without the list moving it. The trees of the run settle it. After a
 blind swipe (no list in the read before it) the rows are the labelled elements
 of the whole screen, and the line says whether the screen moved: `· target lost
 after a blind swipe - it was at 170 4587, screen 402 x 874; no list in the read
@@ -849,13 +855,19 @@ before the swipe; screen rows 320..320 -> 320..320, moved 0 (1 row in both
 reads)` (#220).
 After a swipe of a list that was to bring the element into the band, the search
 then goes back against that swipe (#196): `· going back up, against the swipe
-that lost the target (1 of 2)`. Against that swipe and not to the start of the
+that lost the target (1 of 3); the next approach is 400 px`. Against that swipe and not to the start of the
 list - an element at the top edge is brought down by a swipe up and lost below
 the screen, so the way back is down. Once an element was seen, every swipe of
 the step is a short one: a swipe of a screen could carry it past the band
 again. The start of the list without it turns forward again, as on the other
-ways back. Two ways back at most: lost a third time, the search stops (`·
-target lost again after 2 ways back - the search stops`) and fails with
+ways back. The way back is as long as the swipe that lost the element, which
+returns the list to where the element was seen, and every approach after it is
+half as long as the one that lost it, 60 px at least (#196 step 3): on a phone
+whose list runs on past the finger (measured on one phone: about two times the
+finger, with the helper's still lift) the same pair of swipes would swing the
+element past the band and back for good. Three ways back at most: lost a fourth
+time, the search stops (`· target lost again after 3 ways back - the search
+stops`) and fails with
 `came into view ... and the swipes took it out of view again`. After a blind
 swipe there is no way back: no list to go back in, and an element far below the
 screen was never on its way into the band.
