@@ -4694,7 +4694,7 @@ scroll_to(){ local t0 st=0; t0="$(now)"; SCROLL_N=0; SWIPED_BY=adb; SWIPE_FAR=""
   scroll_search "$@" || st=$?
   printf '  · search %s swipes %d ms\n' "$SCROLL_N" $(( ($(us_of "$(now)") - $(us_of "$t0")) / 1000 )) >&2
   return "$st"; }
-scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrollToText}" grow="${5:-$SCROLL_GROW_WAIT}" mode="${6:-text}" xy c lo hi blo bhi m w h seen="" nudge st probe prev="" ctl=0 ended="" flat="" kb="" end0="" far t1 tn waited=0 tw="" budget exp="" lost="" backed="" nofar="" bdir dmode="" dprev="" dlen=0 dlast="" k100=100 full r e aim want dprobe dkeep dt dk above="" had="" lsw="" sat="" gone="" backs=0 lnudge="" gc gm
+scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrollToText}" grow="${5:-$SCROLL_GROW_WAIT}" mode="${6:-text}" xy c lo hi blo bhi m w h seen="" nudge st probe prev="" ctl=0 ended="" flat="" kb="" end0="" far t1 tn waited=0 tw="" budget exp="" lost="" backed="" nofar="" bdir dmode="" dprev="" dlen=0 dlast="" k100=100 full r e aim want dprobe dkeep dt dk above="" had="" lsw="" sat="" gone="" backs=0 lnudge="" gc gm slen=0 alen="" blen="" aw
   case "$dir" in up|down|left|right) ;; *) die "$verb: '$dir' is not a direction - use up, down, left or right";; esac
   case "$dir" in down) bdir=up;; up) bdir=down;; left) bdir=right;; right) bdir=left;; esac
   set -- $(screen_wh); w="${1:-$BASIS_W}"; h="${2:-$BASIS_H}"
@@ -4723,21 +4723,28 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
     # search goes back against that swipe - not to the start of the list
     # (bdir): an element at the top edge is brought down by a swipe `up` and
     # lost below the screen. The swipes are short from here to the end of the
-    # step. Twice at most; lost a third time, the search stops with the same
-    # failure as an element the swipes took out of view. Not after a blind
+    # step. The way back is as long as the swipe that lost the element - it
+    # returns the list to where the element was seen - and every approach after
+    # it is half as long as the one that lost it (#196 step 3): on a phone whose
+    # list runs on two times past the finger, the same pair of swipes would
+    # swing the element past the band and back for good. Three times at most;
+    # lost a fourth time, the search stops with the same failure as an element
+    # the swipes took out of view. Not after a blind
     # swipe: there is no list to go back in, and an element seen far below the
     # screen was never on its way into the band (#220).
     if [ -z "$xy" ] && [ -n "$had" ] && [ -n "$lsw" ] && [ "${lsw%% *}" != blind ]; then
       case "$dir" in up|down) gc="${had##* }"; gm="$h";; *) gc="${had%% *}"; gm="$w";; esac
       if [ "$gc" -ge 0 ] && [ "$gc" -le "$gm" ]; then
-        if [ "$backs" -ge 2 ]; then
+        if [ "$backs" -ge 3 ]; then
           printf '  · target lost again after %s ways back - the search stops\n' "$backs" >&2
           HELD_TREE=""; ended=1; break
         fi
         backs=$(( backs + 1 ))
+        # Shorter than 60 px is no swipe (as for a distance, below).
+        blen="$slen"; alen=$(( slen / 2 )); [ "$alen" -ge 60 ] || alen=60
         case "$lnudge" in down) gone=up;; up) gone=down;; left) gone=right;; right) gone=left;; esac
         lost=""; above=""; exp=""; prev=""; ctl=0; end0=""; nofar=1
-        printf '  · going back %s, against the swipe that lost the target (%s of 2)\n' "$gone" "$backs" >&2
+        printf '  · going back %s, against the swipe that lost the target (%s of 3); the next approach is %s px\n' "$gone" "$backs" "$alen" >&2
       fi
     fi
     had="$xy"; lsw=""
@@ -4781,7 +4788,10 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
     # anew from the same held tree - no second read. (The start of the list,
     # met on the way back, is the one turn that reads the screen once more:
     # it is told by two reads, below.)
-    st=0; probe="$(list_probe "$nudge" "$xy" "$w" "$h" "$far" "${lost:-$exp}")" || st=$?
+    # After a loss (#196 step 3): the way back as long as the swipe that lost
+    # the element, the approach to the band half of it.
+    aw=""; if [ -n "$gone" ]; then aw="$blen"; elif [ -n "$xy" ]; then aw="$alen"; fi
+    st=0; probe="$(list_probe "$nudge" "$xy" "$w" "$h" "$far" "${lost:-$exp}" "$aw")" || st=$?
     if [ "$st" -eq 0 ] && [ -n "$probe" ]; then
       set -- $probe
       if [ -n "$lost" ] && [ "${15}" = 0 ]; then
@@ -4921,6 +4931,7 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
       ctl=1; exp=""; SWIPE_FAR=""; swipe_pts "$9" "${10}" "${11}" "${12}" "${13}"
     else
       ctl=0; end0=""; prev="$1 $2 $3"; SWIPE_FAR="$far"; swipe_pts "$4" "$5" "$6" "$7" "$8"
+      case "$dir" in up|down) slen=$(( $7 - $5 ));; *) slen=$(( $6 - $4 ));; esac; slen=${slen#-}
       # Only the helper's finger stops where the list should: `input swipe` and
       # idb let go at speed, and a list running on after them is expected.
       exp=""; [ "$SWIPED_BY" = helper ] && exp="${14}"

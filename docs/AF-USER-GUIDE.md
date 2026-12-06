@@ -459,8 +459,10 @@ The misses to tell apart:
   `· target lost after the swipe` (`· target lost after a blind swipe` on a
   screen with no list) above it says where the element was and how far the list
   or the screen moved on the swipe that lost it. A list is searched back against
-  that swipe, twice at most (`· going back up, against the swipe that lost the
-  target (1 of 2)`); lost a third time, the step fails with this reason.
+  that swipe, three times at most (`· going back up, against the swipe that
+  lost the target (1 of 3); the next approach is 400 px`): the way back is as
+  long as the swipe that lost it, and each approach after it half as long as
+  the one before. Lost a fourth time, the step fails with this reason.
 - with `"edges":"clear"`, `is at the end of the list and cannot be moved clear of
   the band edge` - the element is there, the list cannot move it any further, and
   it is still under the edge. Usually that is content hidden under a fixed bar.
