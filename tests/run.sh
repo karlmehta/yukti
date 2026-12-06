@@ -2909,8 +2909,23 @@ run_helper flow "$case_dir/flow.json"
 begin "lost: an element gone after the swipe into the band is said, with how far the list moved"
 status_is 0; count_is out.txt "· target lost after the swipe" 1
 lost_line_is "540 1900" "300..2100 -> 300..2100, moved -800 (5 rows in both reads)"
+count_is out.txt "moved -800 (5 rows in both reads), x1.00 the 800 px swipe" 1
 count_is out.txt "· going back up, against the swipe that lost the target (1 of 3)" 1
 gestures_are 2; gesture_line 1 540 1500 540 700; gesture_line 2 540 700 540 1500
+verdict; helper_done
+
+# The same swipe, and the list ran on twice as far as the finger - the inertia
+# of a phone (Redmi, 5.12.2026: x1.6-2.4). The line gives it against the finger.
+helper_case scroll-lost-note-inertia
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(hlist @1 Target 1900)"
+helper_screen "$case_dir/adb/helper-2.xml" "$(hlist @9)"
+helper_screen "$case_dir/adb/helper-3.xml" "$(hlist @13 Target 1100)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "lost: a list that ran on past the finger says how many times the swipe it moved"
+status_is 0; count_is out.txt "· target lost after the swipe" 1
+count_is out.txt "moved -1600" 1; count_is out.txt ", x2.00 the 800 px swipe" 1
 verdict; helper_done
 
 # The list did not move, and the element - its last row - is gone: moved 0, not
@@ -3191,6 +3206,13 @@ l = open(sys.argv[1]).read().splitlines()
 g = lambda n: [x for x in json.loads(l[n])["actions"][0]["actions"] if x["type"] == "pointerMove"]
 assert len(l) == 2
 assert g(0)[0]["x"] > g(0)[-1]["x"] and g(1)[0]["x"] < g(1)[-1]["x"]
+PY
+"$PY3" - "$case_dir/adb/actions" <<'PY' || no "the way back is not the length of the swipe that lost the element, on x"
+import json, sys
+l = open(sys.argv[1]).read().splitlines()
+g = lambda n: [x for x in json.loads(l[n])["actions"][0]["actions"] if x["type"] == "pointerMove"]
+d = lambda n: abs(g(n)[-1]["x"] - g(n)[0]["x"])
+assert d(0) > 0 and abs(d(1) - d(0)) <= 2, (d(0), d(1))
 PY
 verdict; helper_done
 
