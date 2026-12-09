@@ -5070,25 +5070,52 @@ same_rows(){ local a b; set -- $1 $2
 # stays as it is: a bare scroll step has no list to aim into.
 #
 # On Android, while the screen helper serves this run, the swipe of a search is
-# one gesture sent to it (#107): the finger goes down at the start, moves to the
-# end in 300 ms, stays there 160 ms, moves once more to the same point and only
-# then comes up. Android takes the speed of a finger from its last movements,
-# and drops what it saw before a gap of more than 40 ms; the last movement here
-# comes after such a gap and goes nowhere, so the finger leaves at speed zero
-# and the list stops where the finger stopped. That is what lets a search swipe
-# a screen at a time (see list_probe): `input swipe` lets go at the speed it
-# moved, the list runs on, and a long swipe would carry rows past unread.
+# one gesture sent to it (#107): the finger goes down at the start, moves most
+# of the way in 300 ms, goes the last stretch slowly - the tail, another 300 ms -
+# stays at the end 160 ms, moves once more to the same point and only then
+# comes up. That is what lets a search swipe a screen at a time (see
+# list_probe): `input swipe` lets go at the speed it moved, the list runs on,
+# and a long swipe would carry rows past unread.
+#
+# The tail is what stops the list (#224). The stay and the still movement were
+# meant to: Android takes the speed of a finger from its last movements and
+# drops what it saw before a gap of more than 40 ms, so a movement that comes
+# after such a gap and goes nowhere should leave the finger at speed zero. On
+# devices it did so about every other time (one phone, Android 16: 8 swipes of
+# 18 flew on 2.1-2.5 times the finger, the same as a fling with no stay at all;
+# the other ten moved the list 0.7-0.9 of the finger). The helper sent the same
+# events on time in both; where Android loses the still ones is not known.
+# With the tail the finger really is slow for the last 300 ms, whichever way
+# the speed is taken: 38 swipes of 38 moved the list 0.79-0.88 of the finger,
+# for fingers of 300, 780 and 1200 px. The stay and the still movement stay
+# after it - with them it was 8 of 8 as well, and nothing known is taken away.
+#
+# The tail is a share of the screen, not a number of pixels: SWIPE_TAIL_PCT of
+# its height, on either axis - what counts is the finger's speed over the
+# glass, and the height of a screen follows its density. 2% is 54 px on a
+# 2712 px screen and 32 px on 1600. Never more than half the swipe: a short
+# swipe keeps a first half that moves it.
 # The helper's server drops a movement of 0 ms, so the last one is 20 ms - the
 # shortest it keeps. The first movement only places the finger.
 # Which way each swipe went is left in SWIPED_BY: the helper's gesture leaves a
 # still list, and the search does not pause after it.
+SWIPE_TAIL_PCT=2
 SWIPE_ACTIONS='{"actions":[{"type":"pointer","id":"finger","parameters":{"pointerType":"touch"},"actions":[
 {"type":"pointerMove","duration":0,"origin":"viewport","x":%d,"y":%d},
 {"type":"pointerDown","button":0},
 {"type":"pointerMove","duration":300,"origin":"viewport","x":%d,"y":%d},
+{"type":"pointerMove","duration":300,"origin":"viewport","x":%d,"y":%d},
 {"type":"pause","duration":160},
 {"type":"pointerMove","duration":20,"origin":"viewport","x":%d,"y":%d},
 {"type":"pointerUp","button":0}]}]}'
+# swipe_tail <x1> <y1> <x2> <y2> - where the slow tail of the line begins: "x y",
+# SWIPE_TAIL_PCT of the screen height short of the end, half the line at most.
+swipe_tail(){ local dx dy len t h
+  dx=$(( $3 - $1 )); dy=$(( $4 - $2 )); len="${dx#-}"; [ "${dy#-}" -le "$len" ] || len="${dy#-}"
+  [ "$len" -gt 0 ] || { printf '%s %s' "$3" "$4"; return 0; }
+  set -- "$3" "$4" $(screen_wh); h="${4:-$BASIS_H}"
+  t=$(( h * SWIPE_TAIL_PCT / 100 )); [ "$t" -le $(( len / 2 )) ] || t=$(( len / 2 ))
+  printf '%s %s' $(( $1 - dx * t / len )) $(( $2 - dy * t / len )); }
 # The helper takes this swipe: it answers reads in this run, has not been given
 # up on, and has not refused the gesture twice in a row. It is asked again before
 # every swipe - a helper that fell over halfway through a step leaves the rest of
@@ -5102,12 +5129,12 @@ swipe_note(){ local ms; ms=$(( ($(us_of "$(now)") - $(us_of "$2")) / 1000 ))
 swipe_pts(){ local t0 rc=0 why=""; t0="$(now)"; SWIPED_BY=adb
   if is_android; then
     if helper_swipes; then
-      # As long as a read may take: the gesture lasts half a second, and the
+      # As long as a read may take: the gesture lasts 0.8 s, and the
       # server answers only once it has been played. An answer that came too
       # late may still have moved the list - the swipe below then moves it a
       # second time, which can skip rows and fail the step, never pass it.
       helper_http POST "/session/$(cat "$(run_dir)/helper-session")/actions" "$(helper_read_timeout)" \
-        "$(printf "$SWIPE_ACTIONS" "$1" "$2" "$3" "$4" "$3" "$4")" >/dev/null || rc=$?
+        "$(printf "$SWIPE_ACTIONS" "$1" "$2" $(swipe_tail "$1" "$2" "$3" "$4") "$3" "$4" "$3" "$4")" >/dev/null || rc=$?
       if [ "$rc" -eq 0 ]; then rm -f "$(run_dir)/gesture-refused"; SWIPED_BY=helper; SCROLL_N=$(( ${SCROLL_N:-0} + 1 )); swipe_note helper "$t0" " $1,$2 -> $3,$4"; return 0; fi
       why=" (helper: rc $rc)"
       # Nothing answered (2), or nothing in time (4): the helper is gone or hung,
