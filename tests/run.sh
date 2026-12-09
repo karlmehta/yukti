@@ -2311,17 +2311,24 @@ dlist(){ printf '<node index="0" text="" resource-id="com.example:id/list" class
 gestures_are(){ local n; n="$(wc -l < "$case_dir/adb/actions" 2>/dev/null || echo 0)"
   [ "${n// /}" -eq "$1" ] || no "the helper was sent ${n// /} gestures, wanted $1"; }
 # gesture_line <n> <x1> <y1> <x2> <y2> - the n-th gesture went from one point to
-# the other, stopped, and lifted at speed zero: a 20 ms move to the same point.
-gesture_line(){ "$PY3" - "$case_dir/adb/actions" "$@" <<'PY' || no "gesture $1 is not $2,$3 -> $4,$5 with a stop before the lift"
+# the other with a slow tail (#224), stopped, and lifted: a 20 ms move to the
+# same point. The tail is 2% of the screen height (the fake screen is 2400 px
+# high: 48 px), half the line at most, on the line of the swipe, and takes as
+# long as the way to it.
+gesture_line(){ "$PY3" - "$case_dir/adb/actions" "$@" <<'PY' || no "gesture $1 is not $2,$3 -> $4,$5 with a slow tail and a stop before the lift"
 import json, sys
 f, n, x1, y1, x2, y2 = sys.argv[1], int(sys.argv[2]), *map(int, sys.argv[3:7])
 g = json.loads(open(f).read().splitlines()[n - 1])["actions"][0]
 a = g["actions"]
 assert g["parameters"]["pointerType"] == "touch"
-assert [s["type"] for s in a] == ["pointerMove", "pointerDown", "pointerMove", "pause", "pointerMove", "pointerUp"]
+assert [s["type"] for s in a] == ["pointerMove", "pointerDown", "pointerMove", "pointerMove", "pause", "pointerMove", "pointerUp"]
 assert (a[0]["x"], a[0]["y"], a[0]["duration"]) == (x1, y1, 0)
-assert (a[2]["x"], a[2]["y"]) == (x2, y2) and a[3]["duration"] >= 150
-assert (a[4]["x"], a[4]["y"]) == (x2, y2) and a[4]["duration"] >= 20
+dx, dy = x2 - x1, y2 - y1
+ln = max(abs(dx), abs(dy)); t = min(2400 * 2 // 100, ln // 2)
+assert ln > 0 and (a[2]["x"], a[2]["y"]) == (x2 - int(dx * t / ln), y2 - int(dy * t / ln)), (a[2], t)
+assert a[2]["duration"] == 300 and a[3]["duration"] >= 300
+assert (a[3]["x"], a[3]["y"]) == (x2, y2) and a[4]["duration"] >= 150
+assert (a[5]["x"], a[5]["y"]) == (x2, y2) and a[5]["duration"] >= 20
 PY
 }
 PY3=/usr/bin/python3
@@ -2763,6 +2770,47 @@ flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edg
 run_helper flow "$case_dir/flow.json"
 begin "distance: an element nearer than a swipe can go gets the usual line"
 status_is 0; gestures_are 1; gesture_line 1 540 500 540 223; count_is out.txt "· full tree" 1
+verdict; helper_done
+
+# The slow tail of a short swipe (#224). The same short list, the element's top
+# at 696: 80 px from the aim at 616, a swipe of 80 px. 2% of the 2400 px screen
+# is 48 px, more than half of it - the tail is the second half, 40 px, and the
+# first half still moves the finger at its usual pace.
+helper_case scroll-tail-short
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$SHORT_LIST$(srow 'A 1' 250 350 true)$(srow 'A 2' 450 550 true)</android.widget.ScrollView>"
+helper_screen "$case_dir/adb/helper-full-1.xml" "$SHORT_LIST$(srow 'A 1' 250 350 true)$(srow 'A 2' 450 550 true)$(srow Target 696 640 false)</android.widget.ScrollView>"
+helper_screen "$case_dir/adb/helper-2.xml" "$SHORT_LIST$(srow 'A 3' 250 350 true)$(srow Target 590 640 true)</android.widget.ScrollView>"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "tail: a swipe shorter than two tails goes its second half slowly, not more"
+status_is 0; gestures_are 1; gesture_line 1 540 500 540 420
+"$PY3" - "$case_dir/adb/actions" <<'PY' || no "the tail of the 80 px swipe does not start at its middle, 540,460"
+import json, sys
+m = [x for x in json.loads(open(sys.argv[1]).read().splitlines()[0])["actions"][0]["actions"] if x["type"] == "pointerMove"]
+assert [(x["x"], x["y"]) for x in m] == [(540, 500), (540, 460), (540, 420), (540, 420)], m
+PY
+verdict; helper_done
+
+# A screen that does not say its size (#224): the search works in the recording
+# basis, 402x874, and draws its line inside it. The tail is 2% of the same
+# height, 17 px - the screen the line was drawn for, and nothing asked of the
+# device per swipe. The band is the basis one, 60-840, so the target at 500 is
+# in.
+helper_case scroll-tail-no-size
+: > "$case_dir/adb/running"; : > "$case_dir/adb/no-size"
+helper_screen "$case_dir/adb/helper-1.xml" "$(hlist @1)"
+helper_screen "$case_dir/adb/helper-2.xml" "$(hlist @9 Target 500)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
+run_helper flow "$case_dir/flow.json"
+begin "tail: a screen that did not say its size - the tail is 2% of the basis the line was drawn in"
+status_is 0; gestures_are 1; count_is out.txt "screen size unavailable" 1
+"$PY3" - "$case_dir/adb/actions" <<'PY' || no "the tail is not 17 px, 2% of the 874 basis, on the line of the swipe"
+import json, sys
+m = [x for x in json.loads(open(sys.argv[1]).read().splitlines()[0])["actions"][0]["actions"] if x["type"] == "pointerMove"]
+y0, y1 = m[0]["y"], m[-1]["y"]
+assert y0 > y1 and y0 <= 874 and (m[1]["x"], m[1]["y"]) == (m[0]["x"], y1 + 874 * 2 // 100), m
+PY
 verdict; helper_done
 
 # A slider over the row the screen-long line starts on: the distance swipe

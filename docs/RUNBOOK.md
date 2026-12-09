@@ -795,6 +795,14 @@ On Android with the screen helper up, a search swipes a screen at a time while
 the element is not on the screen: 80% of the visible list, so a fifth of it is
 read twice. The helper plays the gesture with a finger that stops before it
 lifts, so the list stops where the finger stopped and no row goes by unread.
+The finger slows down first: the last stretch of the way, 2% of the screen
+height (half the swipe at most), takes as long as all the way before it, and
+only then the finger stays and lifts (#224). Without that slow tail the stop
+held about every other time on a phone and on an emulator, and the list ran on
+up to 2.5 times the finger; with it the list moved 0.8-0.9 of the finger on
+both, swipe after swipe. Each swipe of a search takes 0.3 s longer for it. A
+log with several `· distance scroll ratio ... out of range` lines, or `x2.`
+in its `target lost` lines, says the gesture does not hold on that device.
 A busy device can still let a list run on (#117). So each swipe of the helper
 names the rows it should leave on the screen, and the next read looks for them.
 When none of them is there, the search says
@@ -864,7 +872,7 @@ ways back. The way back is as long as the swipe that lost the element, which
 returns the list to where the element was seen, and every approach after it is
 half as long as the one that lost it, 60 px at least (#196 step 3): on a phone
 whose list runs on past the finger (measured on one phone: about two times the
-finger, with the helper's still lift) the same pair of swipes would swing the
+finger, before the helper's gesture had its slow tail, #224) the same pair of swipes would swing the
 element past the band and back for good. Three ways back at most: lost a fourth
 time, the search stops (`· target lost again after 3 ways back - the search
 stops`) and fails with
