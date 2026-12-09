@@ -798,9 +798,9 @@ lifts, so the list stops where the finger stopped and no row goes by unread.
 The finger slows down first: the last stretch of the way, 2% of the screen
 height (half the swipe at most), takes as long as all the way before it, and
 only then the finger stays and lifts (#224). Without that slow tail the stop
-held about every other time on a phone, and the list ran on 2.1-2.5 times the
-finger; with it the list moved about 0.8 of the finger on that phone, swipe
-after swipe. Each swipe of a search takes 0.3 s longer for it. A
+held about every other time on a phone and on an emulator, and the list ran on
+up to 2.5 times the finger; with it the list moved 0.8-0.9 of the finger on
+both, swipe after swipe. Each swipe of a search takes 0.3 s longer for it. A
 log with several `· distance scroll ratio ... out of range` lines, or `x2.`
 in its `target lost` lines, says the gesture does not hold on that device.
 A busy device can still let a list run on (#117). So each swipe of the helper
