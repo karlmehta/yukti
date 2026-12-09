@@ -2792,6 +2792,27 @@ assert [(x["x"], x["y"]) for x in m] == [(540, 500), (540, 460), (540, 420), (54
 PY
 verdict; helper_done
 
+# A screen that does not say its size (#224): the search works in the recording
+# basis, 402x874, and draws its line inside it. The tail is 2% of the same
+# height, 17 px - the screen the line was drawn for, and nothing asked of the
+# device per swipe. The band is the basis one, 60-840, so the target at 500 is
+# in.
+helper_case scroll-tail-no-size
+: > "$case_dir/adb/running"; : > "$case_dir/adb/no-size"
+helper_screen "$case_dir/adb/helper-1.xml" "$(hlist @1)"
+helper_screen "$case_dir/adb/helper-2.xml" "$(hlist @9 Target 500)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
+run_helper flow "$case_dir/flow.json"
+begin "tail: a screen that did not say its size - the tail is 2% of the basis the line was drawn in"
+status_is 0; gestures_are 1; count_is out.txt "screen size unavailable" 1
+"$PY3" - "$case_dir/adb/actions" <<'PY' || no "the tail is not 17 px, 2% of the 874 basis, on the line of the swipe"
+import json, sys
+m = [x for x in json.loads(open(sys.argv[1]).read().splitlines()[0])["actions"][0]["actions"] if x["type"] == "pointerMove"]
+y0, y1 = m[0]["y"], m[-1]["y"]
+assert y0 > y1 and y0 <= 874 and (m[1]["x"], m[1]["y"]) == (m[0]["x"], y1 + 874 * 2 // 100), m
+PY
+verdict; helper_done
+
 # A slider over the row the screen-long line starts on: the distance swipe
 # starts on the next line of text, the row at 1700, as any line would.
 SLIDER='<android.widget.SeekBar index="0" package="com.example" class="android.widget.SeekBar" text="" resource-id="com.example:id/slider" scrollable="false" bounds="[0,1850][1080,1950]" displayed="true" />'

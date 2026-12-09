@@ -203,7 +203,7 @@ elif line == "shell dumpsys input_method":
         up = seq[0] == "up"; write("kb-reads", " ".join(seq[1:]))
     print("  mInputShown=%s" % ("true" if up else "false"))
 elif line == "shell wm size":
-    print("Physical size: 1080x2400")
+    if not has("no-size"): print("Physical size: 1080x2400")
 elif line == "shell wm density":
     import select
     if not sys.stdin.isatty() and select.select([sys.stdin], [], [], 0.2)[0]: sys.stdin.read()

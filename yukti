@@ -4690,14 +4690,14 @@ print(rid,fp,lp,*main,dur,*ctl,dur*2,",".join(seam) or "-",over,a1,a2,c1,c2,at o
 # read, which is why the wait swipes as well: only a swipe that moves can tell.
 # One line on stderr per search: how many swipes it took and how long, for the
 # same reason as the line per read.
-scroll_to(){ local t0 st=0; t0="$(now)"; SCROLL_N=0; SWIPED_BY=adb; SWIPE_FAR=""
+scroll_to(){ local t0 st=0; t0="$(now)"; SCROLL_N=0; SWIPED_BY=adb; SWIPE_FAR=""; SWIPE_H=""
   scroll_search "$@" || st=$?
   printf '  · search %s swipes %d ms\n' "$SCROLL_N" $(( ($(us_of "$(now)") - $(us_of "$t0")) / 1000 )) >&2
   return "$st"; }
 scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrollToText}" grow="${5:-$SCROLL_GROW_WAIT}" mode="${6:-text}" xy c lo hi blo bhi m w h seen="" nudge st probe prev="" ctl=0 ended="" flat="" kb="" end0="" far t1 tn waited=0 tw="" budget exp="" lost="" backed="" nofar="" bdir dmode="" dprev="" dlen=0 dlast="" k100=100 full r e aim want dprobe dkeep dt dk above="" had="" lsw="" sat="" gone="" backs=0 lnudge="" gc gm slen=0 flen="" alen="" blen="" aw
   case "$dir" in up|down|left|right) ;; *) die "$verb: '$dir' is not a direction - use up, down, left or right";; esac
   case "$dir" in down) bdir=up;; up) bdir=down;; left) bdir=right;; right) bdir=left;; esac
-  set -- $(screen_wh); w="${1:-$BASIS_W}"; h="${2:-$BASIS_H}"
+  set -- $(screen_wh); w="${1:-$BASIS_W}"; h="${2:-$BASIS_H}"; SWIPE_H="$h"
   case "$dir" in
     # The band on y is the measured one, scaled to this screen.
     up|down)    blo=$(( h * BAND_TOP / BASIS_H )); bhi=$(( h * BAND_BOTTOM / BASIS_H ));;
@@ -5086,15 +5086,25 @@ same_rows(){ local a b; set -- $1 $2
 # the other ten moved the list 0.7-0.9 of the finger). The helper sent the same
 # events on time in both; where Android loses the still ones is not known.
 # With the tail the finger really is slow for the last 300 ms, whichever way
-# the speed is taken: 38 swipes of 38 moved the list 0.79-0.88 of the finger,
-# for fingers of 300, 780 and 1200 px. The stay and the still movement stay
-# after it - with them it was 8 of 8 as well, and nothing known is taken away.
+# the speed is taken. Measured on that phone, gestures sent straight to the
+# helper: tails of 30-50 px in 250-300 ms, 38 swipes of 38 moved the list
+# 0.79-0.88 of the finger, for fingers of 300, 780 and 1200 px. The tail as it
+# is here, 54 px in 300 ms with the stay and the still movement after it: 12
+# swipes of 12 in two runs of this engine, 0.79-0.82 where the list had room
+# to move. The stay and the still movement are kept - nothing known is taken
+# away.
 #
 # The tail is a share of the screen, not a number of pixels: SWIPE_TAIL_PCT of
 # its height, on either axis - what counts is the finger's speed over the
-# glass, and the height of a screen follows its density. 2% is 54 px on a
-# 2712 px screen and 32 px on 1600. Never more than half the swipe: a short
-# swipe keeps a first half that moves it.
+# glass, and a share keeps it alike on small and large screens. 2% is 54 px on
+# a 2712 px screen and 32 px on 1600. Never more than half the swipe: a short
+# swipe keeps a first half that moves it. The height is the one the search drew
+# the line for (SWIPE_H), so a swipe asks the device nothing more. A screen
+# that did not say its size is the recording basis there, 402x874: the line is
+# drawn inside it and the tail is 2% of 874, 17 px - a slower finger than any
+# measured, which is the safe side of it (a finger slow all the way, 250 px/s,
+# stopped the list 4 times of 4), and the run has said `screen size
+# unavailable`.
 # The helper's server drops a movement of 0 ms, so the last one is 20 ms - the
 # shortest it keeps. The first movement only places the finger.
 # Which way each swipe went is left in SWIPED_BY: the helper's gesture leaves a
@@ -5113,7 +5123,7 @@ SWIPE_ACTIONS='{"actions":[{"type":"pointer","id":"finger","parameters":{"pointe
 swipe_tail(){ local dx dy len t h
   dx=$(( $3 - $1 )); dy=$(( $4 - $2 )); len="${dx#-}"; [ "${dy#-}" -le "$len" ] || len="${dy#-}"
   [ "$len" -gt 0 ] || { printf '%s %s' "$3" "$4"; return 0; }
-  set -- "$3" "$4" $(screen_wh); h="${4:-$BASIS_H}"
+  h="${SWIPE_H:-$BASIS_H}"; set -- "$3" "$4"
   t=$(( h * SWIPE_TAIL_PCT / 100 )); [ "$t" -le $(( len / 2 )) ] || t=$(( len / 2 ))
   printf '%s %s' $(( $1 - dx * t / len )) $(( $2 - dy * t / len )); }
 # The helper takes this swipe: it answers reads in this run, has not been given
