@@ -4874,6 +4874,17 @@ run_flow "$case_dir/flow.json"
 begin "in: a child two pixels past its container's edge is not in it"
 status_is 1; has out.txt "'Tue' not on screen after 1s - not in the element with id 'week-row'"
 verdict
+# A cell scrolled past the edge of the strip: the dump gives it crossed corners,
+# here one pixel below the strip as well. It gets no pixel and stays outside,
+# as before: a tap on a part of its label is "no element", not "a part of a
+# longer text in the element", which would send the author after a link.
+dev_case in-crossed-corners
+screen "$case_dir/adb/dump-1.xml" "$IN_ROOT" "$IN_ROW" "$(tnode "" "Sat" 189,418,89,586)"
+flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "Sa", "in": "week-row" }'
+run_flow "$case_dir/flow.json"
+begin "in: a node with crossed corners one pixel past the edge is not in the element"
+status_is 1; has out.txt "no element matching 'Sa' on the screen in the element with id 'week-row'"; lacks out.txt "part of a longer text"
+verdict
 
 # iOS: the same contract by frame and accessibility identifier.
 ilabel(){ printf '{"type":"StaticText","role_description":"text","AXUniqueId":"%s","AXLabel":"%s","frame":{"x":%s,"y":%s,"width":%s,"height":%s}}' "$1" "$2" $(printf '%s' "$3" | tr , ' '); }

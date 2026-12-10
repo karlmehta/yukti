@@ -889,8 +889,11 @@ for m in re.finditer(r"<node\b[^>]*>", xml):
     # pixels, edge by edge, so a child laid out flush with its container can end
     # a pixel past it (a cell [390,418][490,586] in a box [84,328][996,585]). The
     # iOS lookup below is still strict: its frames are fractional points, and the
-    # tolerance they need is #199.
-    if sbox and not (sbox[0]-1<=x1 and sbox[1]-1<=y1 and x2<=sbox[2]+1 and y2<=sbox[3]+1): continue
+    # tolerance they need is #199. Only a node of real size gets the pixel: a
+    # cell scrolled past the edge of a strip comes with its corners crossed
+    # ([189,290][89,458]), and is judged as it was before.
+    tol=1 if (x2>x1 and y2>y1) else 0
+    if sbox and not (sbox[0]-tol<=x1 and sbox[1]-tol<=y1 and x2<=sbox[2]+tol and y2<=sbox[3]+tol): continue
     if sbox and mode=="text" and q not in (text,desc):
         if q in text or q in desc: part=True
         continue
