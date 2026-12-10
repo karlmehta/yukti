@@ -2635,6 +2635,79 @@ tap_text_optional(){ local xy st=0 v idx="${2:-}"; xy="$(find_el "$1" text exact
 # Auto-dismiss the interstitials that derail flows (Save Password, notifications, promos…)
 # only SAFE interstitial labels — never Cancel/Close/OK (those navigate/confirm)
 DISMISS_LABELS=("Not Now" "Not now" "Maybe Later" "Later" "Skip for now" "Skip" "No thanks" "No Thanks" "Got it")
+# Whose button a label is (#227). A label says nothing about it: a card on the
+# screen had a footer button "Skip" of its own, dismiss took it for a pop-up and
+# tapped it 18 times - the card moved to its next question, the keyboard came up
+# and the taps after the first went into the keyboard. An id does not say it
+# either: the app's own pop-ups carry ids too (a tour's "Skip", a sheet's "Not
+# now"). So the app names its pop-ups: "dismissIds" in the config lists the ids
+# of the app's buttons dismiss may tap. With the key there, a label whose touch
+# target is the app's element with an id not on the list is left alone, with a
+# warning; a target with no id, or another app's (a system dialog, the
+# password manager's sheet), is tapped as before. Without the key nothing
+# changes. The touch target is what a tap at the point reaches: on Android the
+# smallest clickable node there, else the node with the label; on iOS the
+# smallest control there, else the element with the label. The app's on Android
+# is the package of $YUKTI_VARIANT, so with the key a run names its variant; on
+# iOS the tree is the app's own. Prints "tap", "app <id>" or "unknown".
+DISMISS_OWNER_PY='
+import html,json,os,re,sys
+plat,label,app=sys.argv[1],sys.argv[4].lower(),sys.argv[5]
+x,y=float(sys.argv[2]),float(sys.argv[3])
+try: ids=json.loads(os.environ.get("YUKTI_DISMISS_IDS") or "[]")
+except ValueError: ids=[]
+n=lambda s: " ".join(str(s or "").split()).lower()
+raw=sys.stdin.read()
+best=None; own=None
+if plat=="android":
+    for m in re.finditer(r"<node\b[^>]*>",raw):
+        t=m.group(0)
+        def a(k):
+            v=re.search(r"\s"+re.escape(k)+r"=\"([^\"]*)\"",t)
+            return html.unescape(v.group(1)) if v else ""
+        b=re.search(r"bounds=\"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]\"",t)
+        if not b: continue
+        x1,y1,x2,y2=map(int,b.groups())
+        if not (x2>x1 and y2>y1 and x1<=x<=x2 and y1<=y<=y2): continue
+        area=(x2-x1)*(y2-y1); who=(area,a("package"),a("resource-id"))
+        if a("clickable")=="true" and (best is None or area<best[0]): best=who
+        if label in (n(a("text")),n(a("content-desc"))) and (own is None or area<own[0]): own=who
+else:
+    try: els=json.loads(raw)
+    except ValueError: els=None
+    for e in (els if isinstance(els,list) else []):
+        if not isinstance(e,dict): continue
+        f=e.get("frame") or {}
+        if not isinstance(f,dict): continue
+        try: fx,fy,fw,fh=[float(f.get(k1) if f.get(k1) is not None else f.get(k2) or 0) for k1,k2 in (("x","X"),("y","Y"),("width","Width"),("height","Height"))]
+        except (TypeError,ValueError): continue
+        if not (fw>0 and fh>0 and fx<=x<=fx+fw and fy<=y<=fy+fh): continue
+        tr=e.get("traits"); tr=tr if isinstance(tr,list) else []
+        who=(fw*fh,app,str(e.get("AXUniqueId") or e.get("identifier") or ""))
+        if (n(e.get("type"))=="button" or "button" in [n(v) for v in tr]) and (best is None or who[0]<best[0]): best=who
+        if label in (n(e.get("AXLabel")),n(e.get("AXValue"))) and (own is None or who[0]<own[0]): own=who
+hit=best or own
+if hit is None: print("unknown"); sys.exit(0)
+_,pkg,rid=hit
+if not rid or pkg!=app: print("tap"); sys.exit(0)
+seg=rid.split(":id/",1)[1] if ":id/" in rid else rid
+print("tap" if (rid in ids or seg in ids) else "app "+seg)
+'
+# dismiss_ids - YUKTI_DISMISS_IDS and DISMISS_APP for this run, both empty when
+# the config does not have the key.
+dismiss_ids(){ YUKTI_DISMISS_IDS=""; DISMISS_APP=""
+  [ -f "$CONFIG" ] || return 0
+  YUKTI_DISMISS_IDS="$(cfg dismissIds __none__)"
+  [ "$YUKTI_DISMISS_IDS" != __none__ ] || { YUKTI_DISMISS_IDS=""; return 0; }
+  printf '%s' "$YUKTI_DISMISS_IDS" | "$PY" -c 'import json,sys
+v=json.loads(sys.stdin.read())
+sys.exit(0 if isinstance(v,list) and all(isinstance(i,str) and i for i in v) else 1)' 2>/dev/null \
+    || die "dismiss: \"dismissIds\" in $CONFIG must be a list of ids, got: $YUKTI_DISMISS_IDS"
+  if is_android; then
+    [ -n "${YUKTI_VARIANT:-}" ] || die "dismiss: $CONFIG lists \"dismissIds\", and this run does not know which app it is about to tell its buttons from a system dialog - set \$YUKTI_VARIANT to the variant in $CONFIG"
+    DISMISS_APP="$(cfg "variants.$YUKTI_VARIANT.package")"
+    [ -n "$DISMISS_APP" ] || die "dismiss: variant '$YUKTI_VARIANT' has no 'package' in $CONFIG"
+  else DISMISS_APP=ios; fi; }
 # One read per round, not one per label: the nine labels are looked for in the
 # same tree, the first one found is tapped, and the next round reads the screen
 # again because the tap changed it. A clean screen costs one read instead of
@@ -2643,7 +2716,14 @@ DISMISS_LABELS=("Not Now" "Not now" "Maybe Later" "Later" "Skip for now" "Skip" 
 # capped - a screen that keeps answering with another interstitial is news, and
 # the step says so instead of looping. It stops after the sixth tap without
 # reading the screen again, so it never claims to know what is on it.
-dismiss(){ local L xy st hit v round=0
+# The keyboard (#227): a soft keyboard draws in a window of its own, outside the
+# app's tree, so a label the keyboard covers is still found, and the tap goes
+# into the keyboard - a person cannot reach under it either. While a keyboard is
+# up dismiss taps nothing and says so; the step that follows meets the screen as
+# it is. Android reports the keyboard's state and not its frame, so this is the
+# whole screen, not the part under the keyboard, on both platforms alike.
+dismiss(){ local L xy st hit v round=0 YUKTI_DISMISS_IDS DISMISS_APP
+  dismiss_ids
   while :; do
     HELD_TREE=""
     # ui() says why itself and leaves non-zero from the substitution; the step
@@ -2663,11 +2743,23 @@ dismiss(){ local L xy st hit v round=0
           covered*) warn "dismiss: '$L' is covered by ${v#covered } - not a pop-up, left alone"; xy=""; continue;;
           *) warn "dismiss: could not read what is under '$L' at ${xy/ /,} - tapping as before";;
         esac
+        if [ -n "$YUKTI_DISMISS_IDS" ]; then
+          v="$(printf '%s' "$HELD_TREE" | YUKTI_DISMISS_IDS="$YUKTI_DISMISS_IDS" "$PY" -c "$DISMISS_OWNER_PY" "$YUKTI_PLATFORM" $xy "$L" "$DISMISS_APP")" || v=unknown
+          case "$v" in
+            tap) ;;
+            app\ *) warn "dismiss: '$L' is the app's own button ${v#app } at ${xy/ /,}, not one of \"dismissIds\" - not a pop-up, left alone"; xy=""; continue;;
+            *) warn "dismiss: could not tell whose button '$L' at ${xy/ /,} is - tapping as before";;
+          esac
+        fi
         hit="$L"; break
       fi
     done
+    [ -n "$hit" ] || { HELD_TREE=""; return 0; }
+    # Asked of the tree in hand on iOS, of the input method on Android.
+    st=0; kb_shown || st=$?
     HELD_TREE=""
-    [ -n "$hit" ] || return 0
+    if [ "$st" -eq 2 ]; then device_fault; die "dismiss: the device did not report its input method state"; fi
+    [ "$st" -ne 0 ] || { warn "dismiss: a keyboard is up - '$hit' at ${xy/ /,} not tapped: the tap would go into the keyboard, and dismiss taps nothing while one is up"; return 0; }
     tap $xy || die "dismiss: the device refused the tap on '$hit'"
     pause_s 0.6 dismiss; ok "dismissed '$hit'"
     round=$((round + 1))

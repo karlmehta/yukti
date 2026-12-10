@@ -706,6 +706,34 @@ step stops and says so, without reading the screen a seventh time - it does not
 claim to know what is left on it. A screen that answers every tap with another
 interstitial is news, not something to keep tapping at.
 
+A label does not say whose button it is (#227). A card had a footer button
+"Skip" of its own; `dismiss` took it for a pop-up, the card moved on to its next
+question, the keyboard came up, and the taps after the first went into the
+keyboard. An id does not say it either: the app's own pop-ups carry ids too. So
+the app names them. `"dismissIds"` at the top level of the config lists the ids
+of the app's buttons `dismiss` may tap:
+
+```json
+{ "dismissIds": ["tour-skip-button", "reminder-not-now"] }
+```
+
+With the key there, a label whose touch target is the app's element with an id
+not on the list is left alone, with a warning that names the id. A target
+without an id, or another app's - a system dialog, the password manager's sheet
+- is tapped as before. The touch target is what a tap at the point reaches: on
+Android the smallest clickable node there (the button around its text), on iOS
+the smallest control. On Android "the app's" is the package of
+`$YUKTI_VARIANT`, so a run with the key names its variant, or the step stops and
+says so. Without the key `dismiss` taps by the label as it always did.
+
+While a keyboard is up, `dismiss` taps nothing and says so, with or without the
+key. The keyboard draws in a window of its own, outside the tree the labels are
+looked for in, so a label under it is still found and the tap lands on a key - a
+person cannot reach under it either. Android reports whether the keyboard is up
+and not where it is, so this holds for the whole screen on both platforms. The
+step that follows meets the screen as it is: a keyboard that does not go away
+is a finding, not something for `dismiss` to work around.
+
 `scrollToText` takes the direction to look in - `"direction"`: `up`, `down`
 (the default), `left`, `right` - and `"edges":"clear"` to land the element away
 from the band edges instead of merely inside the band, and `"timeout"` - how
