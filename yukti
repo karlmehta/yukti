@@ -885,7 +885,11 @@ for m in re.finditer(r"<node\b[^>]*>", xml):
         if low is None or score>low[0] or (score==low[0] and y1<low[1]): low=(score,y1)
         continue
     # Outside the element named by "in": not a candidate, not even a near miss.
-    if sbox and not (sbox[0]<=x1 and sbox[1]<=y1 and x2<=sbox[2] and y2<=sbox[3]): continue
+    # One pixel over the edge is still inside (#226): bounds are dp rounded to
+    # pixels, edge by edge, so a child laid out flush with its container can end
+    # a pixel past it (a cell [390,418][490,586] in a box [84,328][996,585]). The
+    # iOS side allows the same pixel (inside() in ihit).
+    if sbox and not (sbox[0]-1<=x1 and sbox[1]-1<=y1 and x2<=sbox[2]+1 and y2<=sbox[3]+1): continue
     if sbox and mode=="text" and q not in (text,desc):
         if q in text or q in desc: part=True
         continue

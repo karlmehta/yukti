@@ -4645,6 +4645,25 @@ begin "in: the full resource-id of the app looks only inside the app's element"
 status_is 1; has out.txt "not in the element with id 'com.example:id/permission_message'"
 verdict
 
+# A child one pixel past its container (#226): bounds are dp rounded to pixels,
+# so a cell laid out flush with its row ends a pixel below it. The numbers are
+# the run's. One pixel is inside; two are not.
+IN_ROW="$(tnode week-row "" 84,328,996,585)"
+dev_case in-one-pixel-over
+screen "$case_dir/adb/dump-1.xml" "$IN_ROOT" "$IN_ROW" "$(tnode "" "Tue" 390,418,490,586)"
+flow_file "$case_dir/flow.json" '{ "do": "waitFor", "value": "Tue", "in": "week-row", "timeout": 1 }'
+run_flow "$case_dir/flow.json"
+begin "in: a child one pixel past its container's edge is in it"
+status_is 0; fake_used; has out.txt "waitFor (exact match) in 'week-row': 'Tue' on screen at 440 502"
+verdict
+dev_case in-two-pixels-over
+screen "$case_dir/adb/dump-1.xml" "$IN_ROOT" "$IN_ROW" "$(tnode "" "Tue" 82,418,182,587)"
+flow_file "$case_dir/flow.json" '{ "do": "waitFor", "value": "Tue", "in": "week-row", "timeout": 1 }'
+run_flow "$case_dir/flow.json"
+begin "in: a child two pixels past its container's edge is not in it"
+status_is 1; has out.txt "'Tue' not on screen after 1s - not in the element with id 'week-row'"
+verdict
+
 # iOS: the same contract by frame and accessibility identifier.
 ilabel(){ printf '{"type":"StaticText","role_description":"text","AXUniqueId":"%s","AXLabel":"%s","frame":{"x":%s,"y":%s,"width":%s,"height":%s}}' "$1" "$2" $(printf '%s' "$3" | tr , ' '); }
 I_BOX="$(ilabel greeting "" 0,60,402,100)"
