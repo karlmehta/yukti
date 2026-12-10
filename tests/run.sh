@@ -1918,6 +1918,217 @@ begin "dismiss on iOS: no answer from describe-point taps as before, with a warn
 status_is 0; has out.txt "dismiss: could not read what is under 'Skip' at 326,833"
 verdict
 
+# ── whose button a dismiss label is, and the keyboard (#227) ────────────────
+# The screen of the issue: a card's own footer button "Skip" - a clickable view
+# with the app's id and the label in a text inside it - that dismiss took for a
+# pop-up. The app names its pop-ups in "dismissIds"; another app's dialog and a
+# button without an id are tapped as before.
+# dnode <package> <resource-id> <text> <clickable> <x1,y1,x2,y2> - one node.
+dnode(){ printf '<node index="0" text="%s" resource-id="%s" class="android.view.View" package="%s" content-desc="" checkable="false" checked="false" clickable="%s" enabled="true" focusable="%s" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[%s][%s]" />' \
+  "$3" "$2" "$1" "$4" "$4" "$(printf '%s' "$5" | cut -d, -f1-2)" "$(printf '%s' "$5" | cut -d, -f3-4)"; }
+D_ROOT="$(dnode com.example "" "" false 0,0,1080,2400)"
+# The card's footer: the button carries the id, the text inside it the label.
+D_CARD="$(dnode com.example onboarding-card-next "" true 700,1100,1000,1200)$(dnode com.example "" Skip false 760,1120,940,1180)"
+# A tour of the app: its own pop-up, with an id the config lists.
+D_TOUR="$(dnode com.example guide-me-skip-button "" true 100,1500,400,1600)$(dnode com.example "" Skip false 160,1520,340,1580)"
+# The password manager's sheet: another app's button, with an id of its own.
+D_SYS="$(dnode com.google.android.gms com.google.android.gms:id/autofill_save_no "Not now" true 100,1700,500,1800)"
+# A pop-up of the app without an id.
+D_BARE="$(dnode com.example "" "" true 100,1500,400,1600)$(dnode com.example "" Skip false 160,1520,340,1580)"
+dcfg(){ printf '{ "dismissIds": %s, "variants": { "app": { "platform": "android", "package": "com.example" } } }\n' "$1" > "$case_dir/cfg.json"; }
+run_dismiss(){ run_flow "$case_dir/flow.json" YUKTI_VARIANT=app YUKTI_CONFIG="$case_dir/cfg.json" "$@"; }
+dtaps_are(){ local got; got="$(grep '^shell input tap' "$case_dir/adb/log" 2>/dev/null | sed 's/^shell input tap //' | tr '\n' '|')"
+  [ "$got" = "$1" ] || no "taps were '$got', wanted '$1'"; }
+
+dev_case dismiss-app-button
+dcfg '["guide-me-skip-button"]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$D_CARD"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: the app's own button with an id not in dismissIds is left alone, with a warning"
+status_is 0; fake_used; dtaps_are ""
+has out.txt "dismiss: 'Skip' is the app's own button onboarding-card-next at 850,1150, not one of \"dismissIds\" - not a pop-up, left alone"
+verdict
+
+dev_case dismiss-app-popup-listed
+dcfg '["guide-me-skip-button"]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$D_TOUR"
+screen "$case_dir/adb/dump-2.xml" "$D_ROOT"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: the app's pop-up whose id dismissIds lists is tapped"
+status_is 0; dtaps_are "250 1550|"; has out.txt "dismissed 'Skip'"
+verdict
+
+# The card's button and a listed pop-up on one screen: the pop-up is tapped, the
+# card's button is not, though it is the first match of the label and wins it.
+dev_case dismiss-app-button-and-popup
+dcfg '["guide-me-skip-button"]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$D_CARD" "$D_TOUR"
+screen "$case_dir/adb/dump-2.xml" "$D_ROOT" "$D_CARD"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: with the card's button and a listed pop-up on the screen, only the pop-up is tapped"
+status_is 0; dtaps_are "250 1550|"; has out.txt "the app's own button onboarding-card-next at 850,1150"
+verdict
+
+dev_case dismiss-other-app
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$D_SYS"
+screen "$case_dir/adb/dump-2.xml" "$D_ROOT"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: another app's dialog is tapped, whatever its id"
+status_is 0; dtaps_are "300 1750|"; has out.txt "dismissed 'Not Now'"
+verdict
+
+dev_case dismiss-app-no-id
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$D_BARE"
+screen "$case_dir/adb/dump-2.xml" "$D_ROOT"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: the app's button without an id is tapped as before"
+status_is 0; dtaps_are "250 1550|"
+verdict
+
+dev_case dismiss-no-key
+printf '{ "variants": { "app": { "platform": "android", "package": "com.example" } } }\n' > "$case_dir/cfg.json"
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$D_CARD"
+screen "$case_dir/adb/dump-2.xml" "$D_ROOT"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: a config without dismissIds taps by the label, as before"
+status_is 0; dtaps_are "850 1150|"; lacks out.txt "left alone"
+verdict
+
+# A native dialog the app opens (Alert.alert): its buttons carry the framework's
+# ids, android:id/button1-3, in the app's package - no id of the app's. iOS
+# gives the same dialog's buttons no identifier; both are tapped as before.
+dev_case dismiss-native-dialog
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$(dnode com.example android:id/button2 "Not now" true 100,1700,500,1800)"
+screen "$case_dir/adb/dump-2.xml" "$D_ROOT"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: a native dialog of the app (android:id/ buttons) is tapped as before"
+status_is 0; dtaps_are "300 1750|"; lacks out.txt "left alone"
+verdict
+
+dev_case dismiss-key-no-variant
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$D_CARD"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_flow "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "dismiss: dismissIds with no variant for the run stops the step and says why"
+status_is 1; dtaps_are ""; has out.txt "this run does not know which app it is about"
+verdict
+
+dev_case dismiss-key-not-a-list
+dcfg '"guide-me-skip-button"'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$D_CARD"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: dismissIds that is not a list of ids stops the step"
+status_is 1; dtaps_are ""; has out.txt "\"dismissIds\" in"
+verdict
+
+# The keyboard of the issue: the label is found in the app's tree, the keyboard
+# is not in it, and a tap at the label goes into the keyboard.
+dev_case dismiss-keyboard-up
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$D_SYS"
+: > "$case_dir/adb/keyboard"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: while a keyboard is up nothing is tapped, with a warning"
+status_is 0; dtaps_are ""; has out.txt "dismiss: a keyboard is up - 'Not Now' at 300,1750 not tapped"
+verdict
+
+dev_case dismiss-keyboard-no-answer
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$D_SYS"
+printf 'none\n' > "$case_dir/adb/kb-reads"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: a device that says nothing about its keyboard stops the step, nothing tapped"
+status_is 1; dtaps_are ""; has out.txt "dismiss: the device did not report its input method state"
+verdict
+
+dev_case dismiss-keyboard-up-no-key
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$D_SYS"
+: > "$case_dir/adb/keyboard"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_flow "$case_dir/flow.json"
+begin "dismiss: the keyboard holds without dismissIds in the config too"
+status_is 0; dtaps_are ""; has out.txt "dismiss: a keyboard is up"
+verdict
+
+# iOS: the same rules on the app's tree; the keyboard is in that tree.
+ios_case ios-dismiss-app-button
+printf '{ "dismissIds": ["guide-me-skip-button"] }\n' > "$case_dir/cfg.json"
+tree "$case_dir/idb/desc-1.json" "$(iskip)"
+ipoint card-skip 286 813 80 40 Button
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_ios "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "dismiss on iOS: the app's own button with an id not in dismissIds is left alone"
+status_is 0; taps_are 0; has out.txt "dismiss: 'Skip' is the app's own button card-skip at 326,833"
+verdict
+
+ios_case ios-dismiss-app-popup-listed
+printf '{ "dismissIds": ["card-skip"] }\n' > "$case_dir/cfg.json"
+tree "$case_dir/idb/desc-1.json" "$(iskip)"
+tree "$case_dir/idb/desc-2.json" '{"type":"Other","AXLabel":"","frame":{"x":0,"y":0,"width":402,"height":874}}'
+ipoint card-skip 286 813 80 40 Button
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_ios "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "dismiss on iOS: the app's pop-up whose id dismissIds lists is tapped"
+status_is 0; taps_are 1; has out.txt "dismissed 'Skip'"
+verdict
+
+ios_case ios-dismiss-app-no-id
+printf '{ "dismissIds": [] }\n' > "$case_dir/cfg.json"
+tree "$case_dir/idb/desc-1.json" '{"type":"Button","role_description":"button","AXLabel":"Skip","frame":{"x":286,"y":813,"width":80,"height":40}}'
+ipoint "" 286 813 80 40 Button '' Skip
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_ios "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "dismiss on iOS: the app's button without an identifier is tapped as before"
+status_is 0; has idb/log "ui tap --udid FAKE-UDID 326 833"; lacks out.txt "left alone"
+verdict
+
+ios_case ios-dismiss-no-key
+printf '{ "variants": {} }\n' > "$case_dir/cfg.json"
+tree "$case_dir/idb/desc-1.json" "$(iskip)"
+ipoint card-skip 286 813 80 40 Button
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_ios "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "dismiss on iOS: a config without dismissIds taps by the label, as before"
+status_is 0; has idb/log "ui tap --udid FAKE-UDID 326 833"; lacks out.txt "left alone"
+verdict
+
+# The card's "Skip" comes first in the tree and wins the label; a tour's "Skip",
+# listed, is the one tapped, and the card's is left alone on the next read too. describe-point answers a "Skip" with no id at both.
+ios_case ios-dismiss-app-button-and-popup
+printf '{ "dismissIds": ["tour-skip"] }\n' > "$case_dir/cfg.json"
+tree "$case_dir/idb/desc-1.json" '{"type":"Button","role_description":"button","AXUniqueId":"card-skip","AXLabel":"Skip","frame":{"x":286,"y":500,"width":80,"height":40}}' '{"type":"Button","role_description":"button","AXUniqueId":"tour-skip","AXLabel":"Skip","frame":{"x":100,"y":300,"width":200,"height":100}}'
+tree "$case_dir/idb/desc-2.json" '{"type":"Button","role_description":"button","AXUniqueId":"card-skip","AXLabel":"Skip","frame":{"x":286,"y":500,"width":80,"height":40}}'
+ipoint "" 0 0 10 10 Button '' Skip
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_ios "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "dismiss on iOS: with the card's button and a listed pop-up, only the pop-up is tapped"
+status_is 0; taps_are 1; has out.txt "the app's own button card-skip at 326,520"
+has idb/log "ui tap --udid FAKE-UDID 200 350"
+verdict
+
+ios_case ios-dismiss-keyboard-up
+tree "$case_dir/idb/desc-1.json" "$(iskip)" '{"type":"Keyboard","role_description":"keyboard","AXLabel":"","frame":{"x":0,"y":560,"width":402,"height":314}}'
+ipoint card-skip 286 813 80 40 Button
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_ios "$case_dir/flow.json"
+begin "dismiss on iOS: while a keyboard is up nothing is tapped"
+status_is 0; taps_are 0; has out.txt "dismiss: a keyboard is up - 'Skip' at 326,833 not tapped"
+verdict
+
 # ── the resident screen helper (#105) ────────────────────────────────────────
 # The helper is tests/fake-sdk/uia2-server, one per case on a free port, and
 # the fake adb forwards to it. The cache starts with the pinned pair already
@@ -4643,6 +4854,36 @@ flow_file "$case_dir/flow.json" '{ "do": "assertText", "value": "calendar", "mat
 run_flow "$case_dir/flow.json"
 begin "in: the full resource-id of the app looks only inside the app's element"
 status_is 1; has out.txt "not in the element with id 'com.example:id/permission_message'"
+verdict
+
+# A child one pixel past its container (#226): bounds are dp rounded to pixels,
+# so a cell laid out flush with its row ends a pixel below it. The numbers are
+# the run's. One pixel is inside; two are not.
+IN_ROW="$(tnode week-row "" 84,328,996,585)"
+dev_case in-one-pixel-over
+screen "$case_dir/adb/dump-1.xml" "$IN_ROOT" "$IN_ROW" "$(tnode "" "Tue" 390,418,490,586)"
+flow_file "$case_dir/flow.json" '{ "do": "waitFor", "value": "Tue", "in": "week-row", "timeout": 1 }'
+run_flow "$case_dir/flow.json"
+begin "in: a child one pixel past its container's edge is in it"
+status_is 0; fake_used; has out.txt "waitFor (exact match) in 'week-row': 'Tue' on screen at 440 502"
+verdict
+dev_case in-two-pixels-over
+screen "$case_dir/adb/dump-1.xml" "$IN_ROOT" "$IN_ROW" "$(tnode "" "Tue" 82,418,182,587)"
+flow_file "$case_dir/flow.json" '{ "do": "waitFor", "value": "Tue", "in": "week-row", "timeout": 1 }'
+run_flow "$case_dir/flow.json"
+begin "in: a child two pixels past its container's edge is not in it"
+status_is 1; has out.txt "'Tue' not on screen after 1s - not in the element with id 'week-row'"
+verdict
+# A cell scrolled past the edge of the strip: the dump gives it crossed corners,
+# here one pixel below the strip as well. It gets no pixel and stays outside,
+# as before: a tap on a part of its label is "no element", not "a part of a
+# longer text in the element", which would send the author after a link.
+dev_case in-crossed-corners
+screen "$case_dir/adb/dump-1.xml" "$IN_ROOT" "$IN_ROW" "$(tnode "" "Sat" 189,418,89,586)"
+flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "Sa", "in": "week-row" }'
+run_flow "$case_dir/flow.json"
+begin "in: a node with crossed corners one pixel past the edge is not in the element"
+status_is 1; has out.txt "no element matching 'Sa' on the screen in the element with id 'week-row'"; lacks out.txt "part of a longer text"
 verdict
 
 # iOS: the same contract by frame and accessibility identifier.
