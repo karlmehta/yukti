@@ -888,7 +888,8 @@ for m in re.finditer(r"<node\b[^>]*>", xml):
     # One pixel over the edge is still inside (#226): bounds are dp rounded to
     # pixels, edge by edge, so a child laid out flush with its container can end
     # a pixel past it (a cell [390,418][490,586] in a box [84,328][996,585]). The
-    # iOS side allows the same pixel (inside() in ihit).
+    # iOS lookup below is still strict: its frames are fractional points, and the
+    # tolerance they need is #199.
     if sbox and not (sbox[0]-1<=x1 and sbox[1]-1<=y1 and x2<=sbox[2]+1 and y2<=sbox[3]+1): continue
     if sbox and mode=="text" and q not in (text,desc):
         if q in text or q in desc: part=True
@@ -2649,7 +2650,10 @@ DISMISS_LABELS=("Not Now" "Not now" "Maybe Later" "Later" "Skip for now" "Skip" 
 # smallest clickable node there, else the node with the label; on iOS the
 # smallest control there, else the element with the label. The app's on Android
 # is the package of $YUKTI_VARIANT, so with the key a run names its variant; on
-# iOS the tree is the app's own. Prints "tap", "app <id>" or "unknown".
+# iOS the tree is the app's own. An id of the framework (android:id/button2 on
+# the buttons of a native dialog the app opens) is no id of the app's: such a
+# dialog is tapped as before, as its iOS twin, whose buttons carry no
+# identifier. Prints "tap", "app <id>" or "unknown".
 DISMISS_OWNER_PY='
 import html,json,os,re,sys
 plat,label,app=sys.argv[1],sys.argv[4].lower(),sys.argv[5]
@@ -2689,25 +2693,41 @@ else:
 hit=best or own
 if hit is None: print("unknown"); sys.exit(0)
 _,pkg,rid=hit
-if not rid or pkg!=app: print("tap"); sys.exit(0)
+if not rid or rid.startswith("android:id/") or pkg!=app: print("tap"); sys.exit(0)
 seg=rid.split(":id/",1)[1] if ":id/" in rid else rid
 print("tap" if (rid in ids or seg in ids) else "app "+seg)
 '
 # dismiss_ids - YUKTI_DISMISS_IDS and DISMISS_APP for this run, both empty when
-# the config does not have the key.
-dismiss_ids(){ YUKTI_DISMISS_IDS=""; DISMISS_APP=""
-  [ -f "$CONFIG" ] || return 0
-  YUKTI_DISMISS_IDS="$(cfg dismissIds __none__)"
-  [ "$YUKTI_DISMISS_IDS" != __none__ ] || { YUKTI_DISMISS_IDS=""; return 0; }
-  printf '%s' "$YUKTI_DISMISS_IDS" | "$PY" -c 'import json,sys
-v=json.loads(sys.stdin.read())
-sys.exit(0 if isinstance(v,list) and all(isinstance(i,str) and i for i in v) else 1)' 2>/dev/null \
-    || die "dismiss: \"dismissIds\" in $CONFIG must be a list of ids, got: $YUKTI_DISMISS_IDS"
+# the config does not have the key. One read of the config, once a run: the
+# answer is kept in DISMISS_READ (a dismiss step comes four times in one sign-in).
+DISMISS_READ=""
+dismiss_ids(){ local kind pkg
+  [ -z "$DISMISS_READ" ] || return 0
+  YUKTI_DISMISS_IDS=""; DISMISS_APP=""
+  [ -f "$CONFIG" ] || { DISMISS_READ=1; return 0; }
+  { IFS= read -r kind; IFS= read -r YUKTI_DISMISS_IDS; IFS= read -r pkg; } <<EOF_DISMISS
+$("$PY" - "$CONFIG" "${YUKTI_VARIANT:-}" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))
+if not isinstance(d,dict) or "dismissIds" not in d: print("none"); sys.exit(0)
+v=d["dismissIds"]; ok=isinstance(v,list) and all(isinstance(i,str) and i for i in v)
+var=d.get("variants") or {}; var=var.get(sys.argv[2]) if isinstance(var,dict) else None
+print("ok" if ok else "bad"); print(json.dumps(v)); print((var or {}).get("package") or "" if isinstance(var,dict) else "")
+PY
+)
+EOF_DISMISS
+  case "$kind" in
+    none) YUKTI_DISMISS_IDS=""; DISMISS_READ=1; return 0;;
+    ok) ;;
+    bad) die "dismiss: \"dismissIds\" in $CONFIG must be a list of ids, got: $YUKTI_DISMISS_IDS";;
+    *) die "dismiss: could not read \"dismissIds\" from $CONFIG";;
+  esac
   if is_android; then
     [ -n "${YUKTI_VARIANT:-}" ] || die "dismiss: $CONFIG lists \"dismissIds\", and this run does not know which app it is about to tell its buttons from a system dialog - set \$YUKTI_VARIANT to the variant in $CONFIG"
-    DISMISS_APP="$(cfg "variants.$YUKTI_VARIANT.package")"
-    [ -n "$DISMISS_APP" ] || die "dismiss: variant '$YUKTI_VARIANT' has no 'package' in $CONFIG"
-  else DISMISS_APP=ios; fi; }
+    [ -n "$pkg" ] || die "dismiss: variant '$YUKTI_VARIANT' has no 'package' in $CONFIG"
+    DISMISS_APP="$pkg"
+  else DISMISS_APP=ios; fi
+  DISMISS_READ=1; }
 # One read per round, not one per label: the nine labels are looked for in the
 # same tree, the first one found is tapped, and the next round reads the screen
 # again because the tap changed it. A clean screen costs one read instead of
@@ -2716,13 +2736,40 @@ sys.exit(0 if isinstance(v,list) and all(isinstance(i,str) and i for i in v) els
 # capped - a screen that keeps answering with another interstitial is news, and
 # the step says so instead of looping. It stops after the sixth tap without
 # reading the screen again, so it never claims to know what is on it.
+# dismiss_mine <label> <x> <y> - 0 when dismiss may tap the label there: no
+# "dismissIds" in the config, a target that is not the app's, or one the list
+# names; 1, with a warning, for the app's own button.
+dismiss_mine(){ local v
+  [ -n "$YUKTI_DISMISS_IDS" ] || return 0
+  v="$(printf '%s' "$HELD_TREE" | YUKTI_DISMISS_IDS="$YUKTI_DISMISS_IDS" "$PY" -c "$DISMISS_OWNER_PY" "$YUKTI_PLATFORM" "$2" "$3" "$1" "$DISMISS_APP")" || v=unknown
+  case "$v" in
+    tap) return 0;;
+    app\ *) warn "dismiss: '$1' is the app's own button ${v#app } at $2,$3, not one of \"dismissIds\" - not a pop-up, left alone"; return 1;;
+    *) warn "dismiss: could not tell whose button '$1' at $2,$3 is - tapping as before"; return 0;;
+  esac; }
+# dismiss_other <label> <x y of the match left alone> - DISMISS_XY: another match
+# of the label on the same tree that dismiss may tap, by index, or empty. Each
+# match is judged as the first one was: covered, or the app's own, is passed by.
+dismiss_other(){ local i=0 st xy v; DISMISS_XY=""
+  while :; do
+    st=0; xy="$(find_el "$1" text exact centre "" "$i")" || st=$?
+    [ "$st" -ne 5 ] || return 0
+    [ "$st" -eq 0 ] || { HELD_TREE=""; lookup_die "$st"; }
+    [ -n "$xy" ] || return 0
+    i=$((i + 1))
+    [ "$xy" != "$2" ] || continue
+    v="$(ihit "$1" text $xy "" "$((i - 1))")"
+    case "$v" in covered*) continue;; esac
+    dismiss_mine "$1" $xy || continue
+    DISMISS_XY="$xy"; return 0
+  done; }
 # The keyboard (#227): a soft keyboard draws in a window of its own, outside the
 # app's tree, so a label the keyboard covers is still found, and the tap goes
 # into the keyboard - a person cannot reach under it either. While a keyboard is
 # up dismiss taps nothing and says so; the step that follows meets the screen as
 # it is. Android reports the keyboard's state and not its frame, so this is the
 # whole screen, not the part under the keyboard, on both platforms alike.
-dismiss(){ local L xy st hit v round=0 YUKTI_DISMISS_IDS DISMISS_APP
+dismiss(){ local L xy st hit v round=0
   dismiss_ids
   while :; do
     HELD_TREE=""
@@ -2743,14 +2790,10 @@ dismiss(){ local L xy st hit v round=0 YUKTI_DISMISS_IDS DISMISS_APP
           covered*) warn "dismiss: '$L' is covered by ${v#covered } - not a pop-up, left alone"; xy=""; continue;;
           *) warn "dismiss: could not read what is under '$L' at ${xy/ /,} - tapping as before";;
         esac
-        if [ -n "$YUKTI_DISMISS_IDS" ]; then
-          v="$(printf '%s' "$HELD_TREE" | YUKTI_DISMISS_IDS="$YUKTI_DISMISS_IDS" "$PY" -c "$DISMISS_OWNER_PY" "$YUKTI_PLATFORM" $xy "$L" "$DISMISS_APP")" || v=unknown
-          case "$v" in
-            tap) ;;
-            app\ *) warn "dismiss: '$L' is the app's own button ${v#app } at ${xy/ /,}, not one of \"dismissIds\" - not a pop-up, left alone"; xy=""; continue;;
-            *) warn "dismiss: could not tell whose button '$L' at ${xy/ /,} is - tapping as before";;
-          esac
-        fi
+        # The app's own button may win the label while a listed pop-up carries
+        # it too (a tour over a card with a "Skip" of its own): the other
+        # matches of the label are asked in turn.
+        dismiss_mine "$L" $xy || { dismiss_other "$L" "$xy"; xy="$DISMISS_XY"; [ -n "$xy" ] || continue; }
         hit="$L"; break
       fi
     done

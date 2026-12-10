@@ -718,9 +718,12 @@ of the app's buttons `dismiss` may tap:
 ```
 
 With the key there, a label whose touch target is the app's element with an id
-not on the list is left alone, with a warning that names the id. A target
-without an id, or another app's - a system dialog, the password manager's sheet
-- is tapped as before. The touch target is what a tap at the point reaches: on
+not on the list is left alone, with a warning that names the id, and the other
+matches of the same label are asked in turn - a tour's "Skip" over a card with
+a "Skip" of its own is tapped, the card's is not. A target without an id, or
+another app's - a system dialog, the password manager's sheet - is tapped as
+before, and so is a native dialog the app opens: its buttons carry the
+framework's ids (`android:id/button2`), not the app's, and on iOS no identifier. The touch target is what a tap at the point reaches: on
 Android the smallest clickable node there (the button around its text), on iOS
 the smallest control. On Android "the app's" is the package of
 `$YUKTI_VARIANT`, so a run with the key names its variant, or the step stops and
