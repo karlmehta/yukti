@@ -852,9 +852,10 @@ then above `x1.00`: with rows in both reads that moved less than the finger,
 or `moved 0`, the line is not counted, whatever its floor - an element can
 leave the tree without the list moving it. The tail held when the element -
 on the screen in both reads, or below the fold for a distance swipe -
-travelled 0.5-1 of the finger. One swipe is judged once, by the first of
-these its read gives. Two signs in a row in one flow, with no swipe that held
-between them, and the tail takes half as long again. The search says so once:
+travelled 0.5-1 of the finger, the way the finger went. One swipe is judged
+once, by the first of these its read gives. Two signs in a row in one flow,
+with no swipe that held between them, and the tail takes half as long again.
+The search says so once:
 `· swipe tail: the list ran on past the finger twice in a row (x1.42, past the gesture) - the tail now takes 450 ms (step 1 of 3)`.
 The slower tail stays as long as the run directory does: the next flows of
 the run start with it, and a new run starts at 300 ms. A runner that sets no

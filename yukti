@@ -4867,9 +4867,11 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
     # less says nothing, and so does a move against the finger: content that
     # grew or was laid out anew, not inertia. bxy is where the element stood in
     # the read the swipe was drawn from; fsg is the way the finger went, 1 or -1.
-    # The lookup does not follow one node, and a row cut by the edge has its
-    # centre moved less than the row: the share is a floor, and can miss a sign
-    # or give a held, not make up a sign.
+    # A row cut by the edge has its centre moved less than the row: the share
+    # is a floor there, and can miss a sign or give a held, not make up one.
+    # The lookup does not follow one node: with the label twice on the screen
+    # the two reads can name two rows. The lookup gives only an element whose
+    # centre is on the screen; the bounds below keep that true whatever reads.
     if [ -n "$bxy" ] && [ -n "$xy" ] && [ "${flen:-0}" -gt 0 ]; then
       case "$dir" in up|down) jb="${bxy##* }"; jr="${xy##* }"; gm="$h";; *) jb="${bxy%% *}"; jr="${xy%% *}"; gm="$w";; esac
       if [ "$jb" -ge 0 ] && [ "$jb" -le "$gm" ] && [ "$jr" -ge 0 ] && [ "$jr" -le "$gm" ]; then
@@ -5302,8 +5304,8 @@ same_rows(){ local a b; set -- $1 $2
 # above x1.00: with rows that moved less than the finger, or did not move, it
 # is no sign - an element can leave the tree without the list moving it. The
 # tail held when the element in both reads, or the element of a distance swipe,
-# travelled 0.5-1 of the finger. Each swipe gets one verdict, the first a read
-# gives, whichever it is. Two signs in a row in one flow, with no swipe that
+# travelled 0.5-1 of the finger, the way the finger went. Each swipe gets one
+# verdict, the first a read gives, whichever it is. Two signs in a row in one flow, with no swipe that
 # held between them, and the tail takes half as long again: 300, 450, 675,
 # 1012 ms. One sign changes nothing: content that grew above the element looks
 # the same as inertia in one swipe, and inertia repeats where growth does not.
