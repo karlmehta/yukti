@@ -831,9 +831,51 @@ height (half the swipe at most), takes as long as all the way before it, and
 only then the finger stays and lifts (#224). Without that slow tail the stop
 held about every other time on a phone and on an emulator, and the list ran on
 up to 2.5 times the finger; with it the list moved 0.8-0.9 of the finger on
-both, swipe after swipe. Each swipe of a search takes 0.3 s longer for it. A
-log with several `· distance scroll ratio ... out of range` lines, or `x2.`
-in its `target lost` lines, says the gesture does not hold on that device.
+both, swipe after swipe. Each swipe of a search takes 0.3 s longer for it.
+
+Those 300 ms of the tail are where a run starts, and the run tunes them
+(#229). What stops the list is the tail's speed, not its length, and the speed
+a device takes for a stop is its own: on the phone tails of 60 and 121 dp/s
+held 28 swipes of 28, and at 181 dp/s the list ran on 1.4 times the finger. A
+read after a swipe of the helper can show the list further than the finger
+went, which a finger that stopped does not do: the element travelled more than
+the swipe (the share of a distance swipe above 1 - above 1.5 the log also has
+`· distance scroll ratio ... out of range`), `· swipe went past the gesture`,
+a `target lost` line whose rows moved more than `x1.00` the swipe, or an
+element on the screen before the swipe and after it that travelled more than
+the finger on the axis of the swipe, the way the finger went. That last one
+has no line of its own: it
+is what a tail of almost nothing gives - the element is in every read and
+jumps over the band each time. The floor in a lost line (`the element left
+the list: at least ...`) counts only when it says `no row in both reads`, and
+then above `x1.00`: with rows in both reads that moved less than the finger,
+or `moved 0`, the line is not counted, whatever its floor - an element can
+leave the tree without the list moving it. The tail held when the element -
+on the screen in both reads, or below the fold for a distance swipe -
+travelled 0.5-1 of the finger, the way the finger went. One swipe is judged
+once, by the first of these its read gives. Two signs in a row in one flow,
+with no swipe that held between them, and the tail takes half as long again.
+The search says so once:
+`· swipe tail: the list ran on past the finger twice in a row (x1.42, past the gesture) - the tail now takes 450 ms (step 1 of 3)`.
+The slower tail stays as long as the run directory does: the next flows of
+the run start with it, and a new run starts at 300 ms. A runner that sets no
+`YUKTI_RUN_DIR` gets a new directory for every invocation - a flow, or a
+single command - and the tail is tuned inside it. Three steps at most, 450, 675 and 1012 ms: a
+swipe is then 0.7 s longer than at the start. One such read alone changes
+nothing: content that grew above the element looks the same once, and does
+not repeat. A list that snaps by pages (a pager, a carousel with the next
+card peeking in) moves a page on every swipe and looks the same as a tail
+that did not hold: there the steps and the last line say nothing about the
+device, only that the swipes became slower. Swipes on adb and on iOS are never
+counted. These lines need
+nothing done - they say why the swipes of the run became slower.
+`· swipe tail: 1012 ms and the list still runs on - the gesture does not hold on this device`
+is the ceiling, said once per flow: the tail stays at 1012 ms, and the search
+still gets there by its ways back (#117 and #196, below), slower. Nothing is
+to be switched off. Open an issue with the device (screen size, density,
+Android version) and these lines: the gesture needs a measurement on that
+device.
+
 A busy device can still let a list run on (#117). So each swipe of the helper
 names the rows it should leave on the screen, and the next read looks for them.
 When none of them is there, the search says

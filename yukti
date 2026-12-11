@@ -4832,11 +4832,11 @@ print(rid,fp,lp,*main,dur,*ctl,dur*2,",".join(seam) or "-",over,a1,a2,c1,c2,at o
 # read, which is why the wait swipes as well: only a swipe that moves can tell.
 # One line on stderr per search: how many swipes it took and how long, for the
 # same reason as the line per read.
-scroll_to(){ local t0 st=0; t0="$(now)"; SCROLL_N=0; SWIPED_BY=adb; SWIPE_FAR=""; SWIPE_H=""
+scroll_to(){ local t0 st=0; t0="$(now)"; SCROLL_N=0; SWIPED_BY=adb; SWIPE_FAR=""; SWIPE_H=""; SWIPE_TAIL_AT=""
   scroll_search "$@" || st=$?
   printf '  · search %s swipes %d ms\n' "$SCROLL_N" $(( ($(us_of "$(now)") - $(us_of "$t0")) / 1000 )) >&2
   return "$st"; }
-scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrollToText}" grow="${5:-$SCROLL_GROW_WAIT}" mode="${6:-text}" xy c lo hi blo bhi m w h seen="" nudge st probe prev="" ctl=0 ended="" flat="" kb="" end0="" far t1 tn waited=0 tw="" budget exp="" lost="" backed="" nofar="" bdir dmode="" dprev="" dlen=0 dlast="" k100=100 full r e aim want dprobe dkeep dt dk above="" had="" lsw="" sat="" gone="" backs=0 lnudge="" gc gm slen=0 flen="" alen="" blen="" aw
+scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrollToText}" grow="${5:-$SCROLL_GROW_WAIT}" mode="${6:-text}" xy c lo hi blo bhi m w h seen="" nudge st probe prev="" ctl=0 ended="" flat="" kb="" end0="" far t1 tn waited=0 tw="" budget exp="" lost="" backed="" nofar="" bdir dmode="" dprev="" dlen=0 dlast="" k100=100 full r e aim want dprobe dkeep dt dk above="" had="" lsw="" sat="" gone="" backs=0 lnudge="" gc gm slen=0 flen="" alen="" blen="" aw bxy="" jr fsg=1 jb
   case "$dir" in up|down|left|right) ;; *) die "$verb: '$dir' is not a direction - use up, down, left or right";; esac
   case "$dir" in down) bdir=up;; up) bdir=down;; left) bdir=right;; right) bdir=left;; esac
   set -- $(screen_wh); w="${1:-$BASIS_W}"; h="${2:-$BASIS_H}"; SWIPE_H="$h"
@@ -4860,6 +4860,26 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
     HELD_TREE=""; HELD_TREE="$(ui)" || exit 1
     st=0; xy="$(find_el "$lbl" "$mode")" || st=$?; [ "$st" -eq 0 ] || { HELD_TREE=""; lookup_die "$st"; }
     [ -n "$xy" ] || [ -z "$had" ] || [ -z "$lsw" ] || lost_note "$had" "$lsw" "$dir" "$w" "$h" "${flen:-}" "${lnudge:-$dir}"
+    # On the screen before the swipe and after it (#229): how far the element
+    # travelled on the axis of the swipe, the way the finger went, against the
+    # finger of that swipe, says whether the slow tail held - a list does not
+    # move further than a finger that stopped. Above 1 is a sign, 0.5-1 held,
+    # less says nothing, and so does a move against the finger: content that
+    # grew or was laid out anew, not inertia. bxy is where the element stood in
+    # the read the swipe was drawn from; fsg is the way the finger went, 1 or -1.
+    # A row cut by the edge has its centre moved less than the row: the share
+    # is a floor there, and can miss a sign or give a held, not make up one.
+    # The lookup does not follow one node: with the label twice on the screen
+    # the two reads can name two rows. The lookup gives only an element whose
+    # centre is on the screen; the bounds below keep that true whatever reads.
+    if [ -n "$bxy" ] && [ -n "$xy" ] && [ "${flen:-0}" -gt 0 ]; then
+      case "$dir" in up|down) jb="${bxy##* }"; jr="${xy##* }"; gm="$h";; *) jb="${bxy%% *}"; jr="${xy%% *}"; gm="$w";; esac
+      if [ "$jb" -ge 0 ] && [ "$jb" -le "$gm" ] && [ "$jr" -ge 0 ] && [ "$jr" -le "$gm" ]; then
+        jr=$(( (jr - jb) * fsg * 100 / flen ))
+        if [ "$jr" -gt 100 ]; then swipe_tail_tune "$jr"; elif [ "$jr" -ge 50 ]; then swipe_tail_tune held; fi
+      fi
+    fi
+    bxy=""
     # Lost on its way into the band (#196): the element was on the screen, a
     # swipe of the list was to bring it into the band, and it went past. The
     # search goes back against that swipe - not to the start of the list
@@ -4946,12 +4966,14 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
       elif [ -z "$lost$above$gone" ] && [ -z "$xy" ] && [ -n "$exp" ] && [ "${15}" = 1 ]; then
         if [ -z "$backed" ]; then
           printf '  · swipe went past the gesture - going back%s\n' "${dlast:+ (distance)}" >&2
+          swipe_tail_tune "past the gesture"
           dmode=off; backed=1; nofar=1; far=""; lost="$exp"; exp=""; prev=""; ctl=0; end0=""; nudge="$bdir"
           probe="$(list_probe "$nudge" "$xy" "$w" "$h" "" "")" || st=$?
         else
           # Once per step: the swipes are short now, and a second turn back
           # could only swing between the two.
           printf '  · swipe went past the gesture\n' >&2
+          swipe_tail_tune "past the gesture"
         fi
       fi
     fi
@@ -5015,6 +5037,9 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
           k100=100
           if [ "$dk" = t ] && [ "$dmode" = t ] && [ -n "$dprev" ] && [ "$dlen" -gt 0 ]; then
             k100=$(( (dprev - dt) * 100 / dlen ))
+            # The same share says whether the slow tail held (#229): a list
+            # does not move further than a finger that stopped.
+            if [ "$k100" -gt 100 ]; then swipe_tail_tune "$k100"; elif [ "$k100" -ge 50 ]; then swipe_tail_tune held; fi
             if [ "$k100" -lt 50 ] || [ "$k100" -gt 150 ]; then ratio_note "$k100"; k100=100; fi
           fi
           dmode="$dk"; dprev=""; want=$(( (dt - aim) * 100 / k100 ))
@@ -5070,11 +5095,11 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
         [ $(( SECONDS - end0 )) -gt "$grow" ] && { ended=1; break; }
         tw="$tn"; pause_s 1 grow
       fi
-      ctl=1; exp=""; SWIPE_FAR=""; swipe_pts "$9" "${10}" "${11}" "${12}" "${13}"
-      case "$dir" in up|down) flen=$(( ${12} - ${10} ));; *) flen=$(( ${11} - $9 ));; esac; flen=${flen#-}
+      ctl=1; exp=""; SWIPE_FAR=""; bxy="$xy"; swipe_pts "$9" "${10}" "${11}" "${12}" "${13}"
+      case "$dir" in up|down) flen=$(( ${12} - ${10} ));; *) flen=$(( ${11} - $9 ));; esac; fsg=1; [ "$flen" -ge 0 ] || fsg=-1; flen=${flen#-}
     else
-      ctl=0; end0=""; prev="$1 $2 $3"; SWIPE_FAR="$far"; swipe_pts "$4" "$5" "$6" "$7" "$8"
-      case "$dir" in up|down) slen=$(( $7 - $5 ));; *) slen=$(( $6 - $4 ));; esac; slen=${slen#-}; flen="$slen"
+      ctl=0; end0=""; prev="$1 $2 $3"; SWIPE_FAR="$far"; bxy="$xy"; swipe_pts "$4" "$5" "$6" "$7" "$8"
+      case "$dir" in up|down) slen=$(( $7 - $5 ));; *) slen=$(( $6 - $4 ));; esac; fsg=1; [ "$slen" -ge 0 ] || fsg=-1; slen=${slen#-}; flen="$slen"
       # Only the helper's finger stops where the list should: `input swipe` and
       # idb let go at speed, and a list running on after them is expected.
       exp=""; [ "$SWIPED_BY" = helper ] && exp="${14}"
@@ -5134,7 +5159,7 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
 # elements of the whole screen (list_probe's `screen`), read the same way.
 # To stderr: the search runs inside a command substitution. Called with the tree
 # of the read held.
-lost_note(){ local was="$1" before="$2" d="$3" w="$4" h="$5" f="${6:-}" g="${7:-$3}" after="" kind="" b a c k=""
+lost_note(){ local was="$1" before="$2" d="$3" w="$4" h="$5" f="${6:-}" g="${7:-$3}" after="" kind="" b a c k="" m r
   case "$before" in blind*) kind=blind; before="${before#blind}"; before="${before# }";; esac
   if [ -n "$kind" ]; then after="$(list_probe "$d" "" "$w" "$h" "" "" "" screen)" || after=""
   else after="$(list_probe "$d" "$was" "$w" "$h" "" "")" || after=""; fi
@@ -5154,7 +5179,16 @@ lost_note(){ local was="$1" before="$2" d="$3" w="$4" h="$5" f="${6:-}" g="${7:-
     case "$d" in up|down) c="${was##* }";; *) c="${was%% *}";; esac
     case "$g" in down|right) k=$(( c - ${16} ));; *) k=$(( ${17} - c ));; esac
     [ "$k" -gt 0 ] || k=""
-    printf '  · target lost after the swipe - it was at %s; list rows %s -> %s, %s\n' "$was" "$b" "$a" "$(lost_moved "$before" "$after" "$f" "$k")" >&2
+    m="$(lost_moved "$before" "$after" "$f" "$k")"
+    printf '  · target lost after the swipe - it was at %s; list rows %s -> %s, %s\n' "$was" "$b" "$a" "$m" >&2
+    # Further than the finger: the slow tail did not hold (#229). By the rows
+    # when the two reads share rows - their share is the first one in the line,
+    # and rows that moved less than the finger, or not at all, are no sign
+    # whatever the floor says: an element can leave the tree without the list
+    # moving it. By the floor only when the reads share no row; it is the one
+    # share in the line then.
+    r="$(printf '%s' "$m" | tr ' ;' '\n\n' | sed -n '/^x[0-9]*\.[0-9][0-9]$/{s/^x\([0-9]*\)\.\([0-9][0-9]\)$/\1\2/p;q;}')" || r=""
+    [ "${r:-0}" -le 100 ] || swipe_tail_tune "$r"
   fi; }
 # lost_side <probe> - where the first and the last row stood: "f..l", or "none"
 # for a list with no row on the screen (list_probe's `none`) or no list at all.
@@ -5213,11 +5247,11 @@ same_rows(){ local a b; set -- $1 $2
 #
 # On Android, while the screen helper serves this run, the swipe of a search is
 # one gesture sent to it (#107): the finger goes down at the start, moves most
-# of the way in 300 ms, goes the last stretch slowly - the tail, another 300 ms -
-# stays at the end 160 ms, moves once more to the same point and only then
-# comes up. That is what lets a search swipe a screen at a time (see
-# list_probe): `input swipe` lets go at the speed it moved, the list runs on,
-# and a long swipe would carry rows past unread.
+# of the way in 300 ms, goes the last stretch slowly - the tail, another 300 ms
+# when a run starts (#229, below) - stays at the end 160 ms, moves once more to
+# the same point and only then comes up. That is what lets a search swipe a
+# screen at a time (see list_probe): `input swipe` lets go at the speed it
+# moved, the list runs on, and a long swipe would carry rows past unread.
 #
 # The tail is what stops the list (#224). The stay and the still movement were
 # meant to: Android takes the speed of a finger from its last movements and
@@ -5247,16 +5281,57 @@ same_rows(){ local a b; set -- $1 $2
 # measured, which is the safe side of it (a finger slow all the way, 250 px/s,
 # stopped the list 4 times of 4), and the run has said `screen size
 # unavailable`.
+#
+# The tail's time is a value of the run, and 300 ms is where it starts (#229).
+# What stops the list is the tail's speed, not its length. Measured on a phone
+# (1220x2712, density 480), gestures sent straight to the helper: tails of 60
+# and 121 dp/s held 28 swipes of 28, the list moved 0.80-0.90 of the finger; at
+# 181 dp/s it ran on 1.37-1.44 times the finger, at 301 dp/s 1.59-2.10; 1%, 2%
+# and 4% of the height at one speed gave the same. 2% in 300 ms is 60 dp/s
+# there. For a device nobody measured that is a guess, so the run tunes it.
+# A read after a swipe the helper played can show that the tail did not hold:
+# a list does not move further than a finger that stopped, and a swipe that
+# held never gave more than 0.91 of the finger (102 swipes, the phone and an
+# emulator, 720x1600, density 320). The signs are the share of a distance swipe
+# above 1 (#116 - 1.4 is inside its 0.5-1.5 cut-off, so no line said it), a
+# list that went past the gesture (#117), a lost line (#196) whose rows moved
+# more than the finger, and an element on the screen in the read the swipe was
+# drawn from and in the read after it that travelled more than the finger on
+# the axis of the swipe, the way the finger went. That last one is what a tail of almost nothing (20 ms)
+# gives on the phone: the element is in every read, jumps over the band each
+# time, and none of the other three says a word. The floor from the element in
+# a lost line counts only when the two reads share no row, and then when it is
+# above x1.00: with rows that moved less than the finger, or did not move, it
+# is no sign - an element can leave the tree without the list moving it. The
+# tail held when the element in both reads, or the element of a distance swipe,
+# travelled 0.5-1 of the finger, the way the finger went. Each swipe gets one
+# verdict, the first a read gives, whichever it is. Two signs in a row in one flow, with no swipe that
+# held between them, and the tail takes half as long again: 300, 450, 675,
+# 1012 ms. One sign changes nothing: content that grew above the element looks
+# the same as inertia in one swipe, and inertia repeats where growth does not.
+# SWIPE_TAIL_STEPS steps at most - a swipe must not take seconds - and after
+# them the run says once per flow that the gesture does not hold. Swipes on adb
+# and on iOS are never counted: they let go at speed anyway.
+# The time is kept in the run directory, as the screen size is (screen_wh), so
+# the next flow of the run starts with it, for as long as that directory lives:
+# a runner that sets no YUKTI_RUN_DIR gets a new one for every invocation (a
+# flow, or a single command), and the tail is tuned inside it. The sign waiting for a second one is
+# kept there as well, under the number of the process it belongs to: a search
+# runs in a command substitution, and a variable would be gone with it before
+# the next step. With no run directory the helper plays no swipe, and the time
+# is the starting one.
 # The helper's server drops a movement of 0 ms, so the last one is 20 ms - the
 # shortest it keeps. The first movement only places the finger.
 # Which way each swipe went is left in SWIPED_BY: the helper's gesture leaves a
 # still list, and the search does not pause after it.
 SWIPE_TAIL_PCT=2
+SWIPE_TAIL_MS=300
+SWIPE_TAIL_STEPS=3
 SWIPE_ACTIONS='{"actions":[{"type":"pointer","id":"finger","parameters":{"pointerType":"touch"},"actions":[
 {"type":"pointerMove","duration":0,"origin":"viewport","x":%d,"y":%d},
 {"type":"pointerDown","button":0},
 {"type":"pointerMove","duration":300,"origin":"viewport","x":%d,"y":%d},
-{"type":"pointerMove","duration":300,"origin":"viewport","x":%d,"y":%d},
+{"type":"pointerMove","duration":%d,"origin":"viewport","x":%d,"y":%d},
 {"type":"pause","duration":160},
 {"type":"pointerMove","duration":20,"origin":"viewport","x":%d,"y":%d},
 {"type":"pointerUp","button":0}]}]}'
@@ -5268,6 +5343,45 @@ swipe_tail(){ local dx dy len t h
   h="${SWIPE_H:-$BASIS_H}"; set -- "$3" "$4"
   t=$(( h * SWIPE_TAIL_PCT / 100 )); [ "$t" -le $(( len / 2 )) ] || t=$(( len / 2 ))
   printf '%s %s' $(( $1 - dx * t / len )) $(( $2 - dy * t / len )); }
+# swipe_tail_ms - how long the tail takes in this run, and how many steps it
+# has been slowed by (#229): "ms steps".
+swipe_tail_ms(){ local d ms="" n=""; d="$(run_dir)"
+  if [ -n "$d" ] && [ -s "$d/swipe-tail" ]; then read -r ms n < "$d/swipe-tail" || true; fi
+  case "$ms:$n" in :*|*:|*[!0-9:]*) ms="$SWIPE_TAIL_MS"; n=0;; esac
+  printf '%s %s' "$ms" "$n"; }
+# swipe_tail_tune <held | hundredths | words> - what the read after a swipe says
+# about the tail (#229). `held`: the list moved as far as a finger that stopped
+# moves it, and a sign that waited is dropped. Anything else is a sign that the
+# list ran on - the share it moved against the finger, in hundredths, or the
+# words for it. The first sign only waits; the second in a row slows the tail by
+# one step and says so, and at the last step it says, once per process, that
+# the gesture does not hold. One swipe gets one verdict, the first one, however
+# many lines it got: a held after a sign does not drop it, and a sign after a
+# held is not counted (SWIPE_TAIL_AT is the swipe of the last verdict, in this
+# search). A read seldom gives two - the element in both reads is a verdict
+# only with the element on the screen, the other three only without it, and a
+# lost element turns the search back before a seam is checked - but an element
+# last seen past the edge of the screen can give a lost line and a list that
+# went past the gesture in one read, and that is one swipe, not two in a row. Only for a swipe
+# the helper played. To stderr, like every line of a search.
+swipe_tail_tune(){ local d f p="" was="" ms n
+  [ "${SWIPED_BY:-}" = helper ] || return 0
+  d="$(run_dir)"; [ -n "$d" ] || return 0; f="$d/swipe-tail-ran"
+  [ "${SWIPE_TAIL_AT:-}" != "${SCROLL_N:-0}" ] || return 0; SWIPE_TAIL_AT="${SCROLL_N:-0}"
+  if [ "$1" = held ]; then rm -f "$f" 2>/dev/null || true; return 0; fi
+  case "$1" in *[!0-9]*) ;; *) set -- "$(printf 'x%d.%02d' $(( $1 / 100 )) $(( $1 % 100 )))";; esac
+  if [ -s "$f" ]; then read -r p was < "$f" || true; fi
+  if [ "$p" != "$$" ]; then ( printf '%s %s' "$$" "$1" > "$f" ) 2>/dev/null || true; return 0; fi
+  rm -f "$f" 2>/dev/null || true
+  set -- "$was, $1" $(swipe_tail_ms); ms=$(( $2 * 3 / 2 )); n=$(( $3 + 1 ))
+  if [ "$3" -lt "$SWIPE_TAIL_STEPS" ]; then
+    ( printf '%s %s' "$ms" "$n" > "$d/swipe-tail" ) 2>/dev/null || return 0
+    printf '  · swipe tail: the list ran on past the finger twice in a row (%s) - the tail now takes %d ms (step %d of %d)\n' "$1" "$ms" "$n" "$SWIPE_TAIL_STEPS" >&2
+  elif [ "$(cat "$d/swipe-tail-said" 2>/dev/null)" != "$$" ]; then
+    ( printf '%s' "$$" > "$d/swipe-tail-said" ) 2>/dev/null || true
+    printf '  · swipe tail: %d ms and the list still runs on - the gesture does not hold on this device\n' "$2" >&2
+  fi
+  return 0; }
 # The helper takes this swipe: it answers reads in this run, has not been given
 # up on, and has not refused the gesture twice in a row. It is asked again before
 # every swipe - a helper that fell over halfway through a step leaves the rest of
@@ -5278,15 +5392,17 @@ helper_swipes(){ local d; d="$(run_dir)"
     && [ -s "$d/helper-session" ] && [ -s "$d/helper-port" ]; }
 swipe_note(){ local ms; ms=$(( ($(us_of "$(now)") - $(us_of "$2")) / 1000 ))
   printf '  · swipe %s %d ms%s\n' "$1" "$ms" "${3:-}" >&2; time_add swipe "$ms"; }
-swipe_pts(){ local t0 rc=0 why=""; t0="$(now)"; SWIPED_BY=adb
+swipe_pts(){ local t0 rc=0 why="" tms; t0="$(now)"; SWIPED_BY=adb
   if is_android; then
     if helper_swipes; then
-      # As long as a read may take: the gesture lasts 0.8 s, and the
-      # server answers only once it has been played. An answer that came too
-      # late may still have moved the list - the swipe below then moves it a
-      # second time, which can skip rows and fail the step, never pass it.
+      # As long as a read may take: the gesture lasts 0.8 s, 1.5 s with the
+      # tail at its slowest (#229), and the server answers only once it has
+      # been played. An answer that came too late may still have moved the
+      # list - the swipe below then moves it a second time, which can skip
+      # rows and fail the step, never pass it.
+      tms="$(swipe_tail_ms)"
       helper_http POST "/session/$(cat "$(run_dir)/helper-session")/actions" "$(helper_read_timeout)" \
-        "$(printf "$SWIPE_ACTIONS" "$1" "$2" $(swipe_tail "$1" "$2" "$3" "$4") "$3" "$4" "$3" "$4")" >/dev/null || rc=$?
+        "$(printf "$SWIPE_ACTIONS" "$1" "$2" $(swipe_tail "$1" "$2" "$3" "$4") "${tms% *}" "$3" "$4" "$3" "$4")" >/dev/null || rc=$?
       if [ "$rc" -eq 0 ]; then rm -f "$(run_dir)/gesture-refused"; SWIPED_BY=helper; SCROLL_N=$(( ${SCROLL_N:-0} + 1 )); swipe_note helper "$t0" " $1,$2 -> $3,$4"; return 0; fi
       why=" (helper: rc $rc)"
       # Nothing answered (2), or nothing in time (4): the helper is gone or hung,
