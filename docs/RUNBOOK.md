@@ -810,17 +810,24 @@ read after a swipe of the helper can show the list further than the finger
 went, which a finger that stopped does not do: the element travelled more than
 the swipe (the share of a distance swipe above 1 - above 1.5 the log also has
 `· distance scroll ratio ... out of range`), `· swipe went past the gesture`,
-or a `target lost` line whose rows moved more than `x1.00` the swipe. The
-floor in that line (`the element left the list: at least ...`) counts only
-when it says `no row in both reads`, and then above `x1.00`: with rows in both
-reads that moved less than the finger, or `moved 0`, the line is not counted,
-whatever its floor - an element can leave the tree without the list moving
-it. Two such reads in a row in one flow, with no distance swipe between them
-that moved the element 0.5-1 of the finger, and the tail takes half as long
-again. The search says so once:
+a `target lost` line whose rows moved more than `x1.00` the swipe, or an
+element on the screen before the swipe and after it that travelled more than
+the finger on the axis of the swipe. That last one has no line of its own: it
+is what a tail of almost nothing gives - the element is in every read and
+jumps over the band each time. The floor in a lost line (`the element left
+the list: at least ...`) counts only when it says `no row in both reads`, and
+then above `x1.00`: with rows in both reads that moved less than the finger,
+or `moved 0`, the line is not counted, whatever its floor - an element can
+leave the tree without the list moving it. The tail held when the element -
+on the screen in both reads, or below the fold for a distance swipe -
+travelled 0.5-1 of the finger. One swipe is judged once, by the first of
+these its read gives. Two signs in a row in one flow, with no swipe that held
+between them, and the tail takes half as long again. The search says so once:
 `· swipe tail: the list ran on past the finger twice in a row (x1.42, past the gesture) - the tail now takes 450 ms (step 1 of 3)`.
-The slower tail stays to the end of the run - the next flows start with it -
-and a new run starts at 300 ms. Three steps at most, 450, 675 and 1012 ms: a
+The slower tail stays as long as the run directory does: the next flows of
+the run start with it, and a new run starts at 300 ms. A runner that sets no
+`YUKTI_RUN_DIR` gets a new directory for every flow, and the tail is tuned
+inside each flow. Three steps at most, 450, 675 and 1012 ms: a
 swipe is then 0.7 s longer than at the start. One such read alone changes
 nothing: content that grew above the element looks the same once, and does
 not repeat. Swipes on adb and on iOS are never counted. These lines need

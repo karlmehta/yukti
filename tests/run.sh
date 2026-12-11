@@ -3724,6 +3724,45 @@ run_helper flow "$case_dir/flow.json" -- YUKTI_RUN_DIR="$case_dir/run"
 status_is 0; gestures_are 1; tail_is 1 300; count_is out.txt "swipe tail" 0
 verdict; helper_done
 
+# An element on the screen in every read that jumps over the band (#229): a
+# tail of almost nothing does that on a phone, and none of the three signs
+# above says a word - the element is never lost, and nothing goes past the
+# gesture. It travels 1760 on each swipe of 800, x2.20: from 2050 below the
+# band to 290 above it, and back. The second jump slows the tail, and the
+# third swipe, 640 (x0.80), brings it in.
+helper_case tail-tune-jump
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(lbox "$(lrow A 1100)" "$(lrow Target 2050)")"
+helper_screen "$case_dir/adb/helper-2.xml" "$(lbox "$(lrow Target 290)" "$(lrow B 1300)")"
+helper_screen "$case_dir/adb/helper-3.xml" "$(lbox "$(lrow C 700)" "$(lrow Target 2050)")"
+helper_screen "$case_dir/adb/helper-4.xml" "$(lbox "$(lrow C 700)" "$(lrow Target 1410)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "tail: an element in every read that jumps over the band twice in a row slows the tail"
+status_is 0; gestures_are 3; tail_is 1 300; tail_is 2 300; tail_is 3 450
+gesture_line 1 540 1100 540 300; gesture_line 2 540 1300 540 2100
+count_is out.txt "· swipe tail: the list ran on past the finger twice in a row (x2.20, x2.20) - the tail now takes 450 ms (step 1 of 3)" 1
+count_is out.txt "· swipe tail:" 1; count_is out.txt "target lost" 0; count_is out.txt "past the gesture" 0
+verdict; helper_done
+
+# A swipe that held between two jumps: the first search sees its element jump
+# over the band (x2.20) and then come into it on 640 (x0.80); the second
+# search, the next step, sees the same jump once more. That one is the first
+# again, and no gesture of the flow has a slower tail.
+helper_case tail-tune-jump-held
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(lbox "$(lrow A 1100)" "$(lrow Target 2050)")"
+helper_screen "$case_dir/adb/helper-2.xml" "$(lbox "$(lrow Target 290)" "$(lrow B 1300)")"
+helper_screen "$case_dir/adb/helper-3.xml" "$(lbox "$(lrow Target 930)" "$(lrow B 1940)")"
+helper_screen "$case_dir/adb/helper-4.xml" "$(lbox "$(lrow A 1100)" "$(lrow Goal 2050)")"
+helper_screen "$case_dir/adb/helper-5.xml" "$(lbox "$(lrow Goal 290)" "$(lrow B 1300)")"
+helper_screen "$case_dir/adb/helper-6.xml" "$(lbox "$(lrow Goal 930)" "$(lrow B 1940)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }' '{ "do": "scrollToText", "value": "Goal", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "tail: a jump, a swipe that held, and a jump again - no two in a row, the tail stays 300 ms"
+status_is 0; gestures_are 4; tail_is 2 300; tail_is 3 300; tail_is 4 300; count_is out.txt "swipe tail" 0
+verdict; helper_done
+
 # ── scrollToId: the same search, the element found by its id (#181) ─────────
 # idify <xml> - the row labelled "Target" becomes a row with the id "target" and
 # another label, so only a lookup by id can find it.
