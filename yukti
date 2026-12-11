@@ -4836,7 +4836,7 @@ scroll_to(){ local t0 st=0; t0="$(now)"; SCROLL_N=0; SWIPED_BY=adb; SWIPE_FAR=""
   scroll_search "$@" || st=$?
   printf '  · search %s swipes %d ms\n' "$SCROLL_N" $(( ($(us_of "$(now)") - $(us_of "$t0")) / 1000 )) >&2
   return "$st"; }
-scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrollToText}" grow="${5:-$SCROLL_GROW_WAIT}" mode="${6:-text}" xy c lo hi blo bhi m w h seen="" nudge st probe prev="" ctl=0 ended="" flat="" kb="" end0="" far t1 tn waited=0 tw="" budget exp="" lost="" backed="" nofar="" bdir dmode="" dprev="" dlen=0 dlast="" k100=100 full r e aim want dprobe dkeep dt dk above="" had="" lsw="" sat="" gone="" backs=0 lnudge="" gc gm slen=0 flen="" alen="" blen="" aw bxy="" jr
+scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrollToText}" grow="${5:-$SCROLL_GROW_WAIT}" mode="${6:-text}" xy c lo hi blo bhi m w h seen="" nudge st probe prev="" ctl=0 ended="" flat="" kb="" end0="" far t1 tn waited=0 tw="" budget exp="" lost="" backed="" nofar="" bdir dmode="" dprev="" dlen=0 dlast="" k100=100 full r e aim want dprobe dkeep dt dk above="" had="" lsw="" sat="" gone="" backs=0 lnudge="" gc gm slen=0 flen="" alen="" blen="" aw bxy="" jr fsg=1 jb
   case "$dir" in up|down|left|right) ;; *) die "$verb: '$dir' is not a direction - use up, down, left or right";; esac
   case "$dir" in down) bdir=up;; up) bdir=down;; left) bdir=right;; right) bdir=left;; esac
   set -- $(screen_wh); w="${1:-$BASIS_W}"; h="${2:-$BASIS_H}"; SWIPE_H="$h"
@@ -4861,14 +4861,21 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
     st=0; xy="$(find_el "$lbl" "$mode")" || st=$?; [ "$st" -eq 0 ] || { HELD_TREE=""; lookup_die "$st"; }
     [ -n "$xy" ] || [ -z "$had" ] || [ -z "$lsw" ] || lost_note "$had" "$lsw" "$dir" "$w" "$h" "${flen:-}" "${lnudge:-$dir}"
     # On the screen before the swipe and after it (#229): how far the element
-    # travelled on the axis of the swipe, against the finger of that swipe, says
-    # whether the slow tail held - a list does not move further than a finger
-    # that stopped. Above 1 is a sign, 0.5-1 held, less says nothing. bxy is
-    # where the element stood in the read the swipe was drawn from.
+    # travelled on the axis of the swipe, the way the finger went, against the
+    # finger of that swipe, says whether the slow tail held - a list does not
+    # move further than a finger that stopped. Above 1 is a sign, 0.5-1 held,
+    # less says nothing, and so does a move against the finger: content that
+    # grew or was laid out anew, not inertia. bxy is where the element stood in
+    # the read the swipe was drawn from; fsg is the way the finger went, 1 or -1.
+    # The lookup does not follow one node, and a row cut by the edge has its
+    # centre moved less than the row: the share is a floor, and can miss a sign
+    # or give a held, not make up a sign.
     if [ -n "$bxy" ] && [ -n "$xy" ] && [ "${flen:-0}" -gt 0 ]; then
-      case "$dir" in up|down) jr=$(( ${xy##* } - ${bxy##* } ));; *) jr=$(( ${xy%% *} - ${bxy%% *} ));; esac
-      jr=$(( ${jr#-} * 100 / flen ))
-      if [ "$jr" -gt 100 ]; then swipe_tail_tune "$jr"; elif [ "$jr" -ge 50 ]; then swipe_tail_tune held; fi
+      case "$dir" in up|down) jb="${bxy##* }"; jr="${xy##* }"; gm="$h";; *) jb="${bxy%% *}"; jr="${xy%% *}"; gm="$w";; esac
+      if [ "$jb" -ge 0 ] && [ "$jb" -le "$gm" ] && [ "$jr" -ge 0 ] && [ "$jr" -le "$gm" ]; then
+        jr=$(( (jr - jb) * fsg * 100 / flen ))
+        if [ "$jr" -gt 100 ]; then swipe_tail_tune "$jr"; elif [ "$jr" -ge 50 ]; then swipe_tail_tune held; fi
+      fi
     fi
     bxy=""
     # Lost on its way into the band (#196): the element was on the screen, a
@@ -5087,10 +5094,10 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
         tw="$tn"; pause_s 1 grow
       fi
       ctl=1; exp=""; SWIPE_FAR=""; bxy="$xy"; swipe_pts "$9" "${10}" "${11}" "${12}" "${13}"
-      case "$dir" in up|down) flen=$(( ${12} - ${10} ));; *) flen=$(( ${11} - $9 ));; esac; flen=${flen#-}
+      case "$dir" in up|down) flen=$(( ${12} - ${10} ));; *) flen=$(( ${11} - $9 ));; esac; fsg=1; [ "$flen" -ge 0 ] || fsg=-1; flen=${flen#-}
     else
       ctl=0; end0=""; prev="$1 $2 $3"; SWIPE_FAR="$far"; bxy="$xy"; swipe_pts "$4" "$5" "$6" "$7" "$8"
-      case "$dir" in up|down) slen=$(( $7 - $5 ));; *) slen=$(( $6 - $4 ));; esac; slen=${slen#-}; flen="$slen"
+      case "$dir" in up|down) slen=$(( $7 - $5 ));; *) slen=$(( $6 - $4 ));; esac; fsg=1; [ "$slen" -ge 0 ] || fsg=-1; slen=${slen#-}; flen="$slen"
       # Only the helper's finger stops where the list should: `input swipe` and
       # idb let go at speed, and a list running on after them is expected.
       exp=""; [ "$SWIPED_BY" = helper ] && exp="${14}"
@@ -5288,7 +5295,7 @@ same_rows(){ local a b; set -- $1 $2
 # list that went past the gesture (#117), a lost line (#196) whose rows moved
 # more than the finger, and an element on the screen in the read the swipe was
 # drawn from and in the read after it that travelled more than the finger on
-# the axis of the swipe. That last one is what a tail of almost nothing (20 ms)
+# the axis of the swipe, the way the finger went. That last one is what a tail of almost nothing (20 ms)
 # gives on the phone: the element is in every read, jumps over the band each
 # time, and none of the other three says a word. The floor from the element in
 # a lost line counts only when the two reads share no row, and then when it is
@@ -5305,8 +5312,8 @@ same_rows(){ local a b; set -- $1 $2
 # and on iOS are never counted: they let go at speed anyway.
 # The time is kept in the run directory, as the screen size is (screen_wh), so
 # the next flow of the run starts with it, for as long as that directory lives:
-# a runner that sets no YUKTI_RUN_DIR gets a new one for every flow, and the
-# tail is tuned inside the flow. The sign waiting for a second one is
+# a runner that sets no YUKTI_RUN_DIR gets a new one for every invocation (a
+# flow, or a single command), and the tail is tuned inside it. The sign waiting for a second one is
 # kept there as well, under the number of the process it belongs to: a search
 # runs in a command substitution, and a variable would be gone with it before
 # the next step. With no run directory the helper plays no swipe, and the time
@@ -5349,10 +5356,11 @@ swipe_tail_ms(){ local d ms="" n=""; d="$(run_dir)"
 # the gesture does not hold. One swipe gets one verdict, the first one, however
 # many lines it got: a held after a sign does not drop it, and a sign after a
 # held is not counted (SWIPE_TAIL_AT is the swipe of the last verdict, in this
-# search). No read gives two today - the element in both reads is a verdict
+# search). A read seldom gives two - the element in both reads is a verdict
 # only with the element on the screen, the other three only without it, and a
-# lost element turns the search back before a seam is checked - so this keeps
-# a sign added later from counting one swipe as two in a row. Only for a swipe
+# lost element turns the search back before a seam is checked - but an element
+# last seen past the edge of the screen can give a lost line and a list that
+# went past the gesture in one read, and that is one swipe, not two in a row. Only for a swipe
 # the helper played. To stderr, like every line of a search.
 swipe_tail_tune(){ local d f p="" was="" ms n
   [ "${SWIPED_BY:-}" = helper ] || return 0

@@ -3974,6 +3974,57 @@ begin "tail: a jump, a swipe that held, and a jump again - no two in a row, the 
 status_is 0; gestures_are 4; tail_is 2 300; tail_is 3 300; tail_is 4 300; count_is out.txt "swipe tail" 0
 verdict; helper_done
 
+# Sideways the same: the element travels 922 on each swipe of 432, x2.13,
+# from 972 right of the band to 50 left of it, and back.
+helper_case tail-tune-jump-sideways
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(hbox "$(htile A 324)" "$(htile Target 972)")"
+helper_screen "$case_dir/adb/helper-2.xml" "$(hbox "$(htile Target 50)" "$(htile E 756)")"
+helper_screen "$case_dir/adb/helper-3.xml" "$(hbox "$(htile F 324)" "$(htile Target 972)")"
+helper_screen "$case_dir/adb/helper-4.xml" "$(hbox "$(htile F 324)" "$(htile Target 540)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "direction": "right", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "tail: sideways, an element that jumps over the band twice in a row slows the tail"
+status_is 0; gestures_are 3; tail_is 2 300; tail_is 3 450
+count_is out.txt "· swipe tail: the list ran on past the finger twice in a row (x2.13, x2.13) - the tail now takes 450 ms (step 1 of 3)" 1
+verdict; helper_done
+
+# A move against the finger is no verdict, whatever its length: content that
+# grew or was laid out anew. A jump of 1660 on a swipe of 800 (x2.07), then
+# 400 the wrong way on the next 800 - 0.50 of the finger, a held if it went
+# the way the finger did - and then 950 on a swipe of 400 (x2.37): the sign
+# before the wrong way still waits, and this one is the second in a row.
+helper_case tail-tune-jump-against
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(lbox "$(lrow Target 290)" "$(lrow B 1300)")"
+helper_screen "$case_dir/adb/helper-2.xml" "$(lbox "$(lrow A 1100)" "$(lrow Target 1950)")"
+helper_screen "$case_dir/adb/helper-3.xml" "$(lbox "$(lrow C 700)" "$(lrow Target 2350)")"
+helper_screen "$case_dir/adb/helper-4.xml" "$(lbox "$(lrow C 700)" "$(lrow Target 1400)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "tail: a move against the finger is no held - the sign before it and the one after are two in a row"
+status_is 0; gestures_are 3
+gesture_line 1 540 1300 540 2100; gesture_line 2 540 1950 540 1150; gesture_line 3 540 700 540 300
+count_is out.txt "· swipe tail: the list ran on past the finger twice in a row (x2.07, x2.37) - the tail now takes 450 ms (step 1 of 3)" 1
+verdict; helper_done
+
+# Less than half the finger says nothing either way: a jump of 1860 on a swipe
+# of 800 (x2.32), then 240 on the next (x0.30), then 910 on the third (x1.13)
+# - the second sign in a row.
+helper_case tail-tune-jump-small
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(lbox "$(lrow Target 290)" "$(lrow B 1300)")"
+helper_screen "$case_dir/adb/helper-2.xml" "$(lbox "$(lrow A 1100)" "$(lrow Target 2150)")"
+helper_screen "$case_dir/adb/helper-3.xml" "$(lbox "$(lrow C 700)" "$(lrow Target 1910)")"
+helper_screen "$case_dir/adb/helper-4.xml" "$(lbox "$(lrow D 900)" "$(lrow Target 1000)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "tail: a move of less than half the finger leaves the sign before it waiting"
+status_is 0; gestures_are 3
+gesture_line 1 540 1300 540 2100; gesture_line 2 540 1100 540 300; gesture_line 3 540 1910 540 1110
+count_is out.txt "· swipe tail: the list ran on past the finger twice in a row (x2.32, x1.13) - the tail now takes 450 ms (step 1 of 3)" 1
+verdict; helper_done
+
 # ── scrollToId: the same search, the element found by its id (#181) ─────────
 # idify <xml> - the row labelled "Target" becomes a row with the id "target" and
 # another label, so only a lookup by id can find it.

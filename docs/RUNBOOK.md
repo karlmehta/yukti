@@ -843,7 +843,8 @@ the swipe (the share of a distance swipe above 1 - above 1.5 the log also has
 `· distance scroll ratio ... out of range`), `· swipe went past the gesture`,
 a `target lost` line whose rows moved more than `x1.00` the swipe, or an
 element on the screen before the swipe and after it that travelled more than
-the finger on the axis of the swipe. That last one has no line of its own: it
+the finger on the axis of the swipe, the way the finger went. That last one
+has no line of its own: it
 is what a tail of almost nothing gives - the element is in every read and
 jumps over the band each time. The floor in a lost line (`the element left
 the list: at least ...`) counts only when it says `no row in both reads`, and
@@ -857,11 +858,15 @@ between them, and the tail takes half as long again. The search says so once:
 `· swipe tail: the list ran on past the finger twice in a row (x1.42, past the gesture) - the tail now takes 450 ms (step 1 of 3)`.
 The slower tail stays as long as the run directory does: the next flows of
 the run start with it, and a new run starts at 300 ms. A runner that sets no
-`YUKTI_RUN_DIR` gets a new directory for every flow, and the tail is tuned
-inside each flow. Three steps at most, 450, 675 and 1012 ms: a
+`YUKTI_RUN_DIR` gets a new directory for every invocation - a flow, or a
+single command - and the tail is tuned inside it. Three steps at most, 450, 675 and 1012 ms: a
 swipe is then 0.7 s longer than at the start. One such read alone changes
 nothing: content that grew above the element looks the same once, and does
-not repeat. Swipes on adb and on iOS are never counted. These lines need
+not repeat. A list that snaps by pages (a pager, a carousel with the next
+card peeking in) moves a page on every swipe and looks the same as a tail
+that did not hold: there the steps and the last line say nothing about the
+device, only that the swipes became slower. Swipes on adb and on iOS are never
+counted. These lines need
 nothing done - they say why the swipes of the run became slower.
 `· swipe tail: 1012 ms and the list still runs on - the gesture does not hold on this device`
 is the ceiling, said once per flow: the tail stays at 1012 ms, and the search
