@@ -64,7 +64,7 @@
 # `keyboard` is there; the escape key (111) removes it, and so does Back (4)
 # unless the file `back-stays` is there. `kb-reads` overrides the answer, one
 # word per read ("up" or "down"), first word first; past the last, the file
-# `keyboard` answers again. `modal` stands for a dialog around the field: an
+# `keyboard` answers again; the word "none" is a read that prints no state. `modal` stands for a dialog around the field: an
 # escape removes it, as a React Native Modal takes escape as Back and closes,
 # and so does a Back with no keyboard up; Back while the keyboard is up does
 # not reach it. While `modal` holds text, `dumpsys window` prints that text
@@ -201,6 +201,8 @@ elif line == "shell dumpsys input_method":
     seq = read("kb-reads").split()
     if seq:
         up = seq[0] == "up"; write("kb-reads", " ".join(seq[1:]))
+        # "none": the input method says nothing about itself.
+        if seq[0] == "none": sys.exit(0)
     print("  mInputShown=%s" % ("true" if up else "false"))
 elif line == "shell wm size":
     if not has("no-size"): print("Physical size: 1080x2400")
