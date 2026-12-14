@@ -2599,7 +2599,7 @@ status_is 0; gestures_are 0; has adb/log "input swipe"
 count_is adb/http-log "/source" 2; file_absent adb/dumps; has out.txt "scroll held still after 2 reads"
 verdict; helper_done
 
-# A plain scroll up or down on Android lets go at speed and the page flings on
+# A plain scroll up or down on Android lets go at speed and the page runs on past the finger
 # (#233): the step returns once two reads in a row put every element in the
 # same place, so that the next swipe or tap lands on a page that stopped.
 settle_row(){ printf '<node index="0" text="Row" resource-id="com.example:id/row" class="android.widget.TextView" package="com.example" content-desc="" clickable="true" enabled="true" bounds="[0,%d][1080,%d]" />' "$1" $(( $1 + 120 )); }
