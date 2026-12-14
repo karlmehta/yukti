@@ -2596,6 +2596,76 @@ flow_file "$case_dir/flow.json" '{ "do": "scroll", "value": "down" }'
 run_helper flow "$case_dir/flow.json"
 begin "scroll: the scroll step keeps its own swipe through adb"
 status_is 0; gestures_are 0; has adb/log "input swipe"
+count_is adb/http-log "/source" 2; file_absent adb/dumps; has out.txt "scroll held still after 2 reads"
+verdict; helper_done
+
+# A plain scroll up or down on Android lets go at speed and the page runs on past the finger
+# (#233): the step returns once two reads in a row put every element in the
+# same place, so that the next swipe or tap lands on a page that stopped.
+settle_row(){ printf '<node index="0" text="Row" resource-id="com.example:id/row" class="android.widget.TextView" package="com.example" content-desc="" clickable="true" enabled="true" bounds="[0,%d][1080,%d]" />' "$1" $(( $1 + 120 )); }
+dev_case scroll-settle-waits
+screen "$case_dir/adb/dump-1.xml" "$(settle_row 900)"; screen "$case_dir/adb/dump-2.xml" "$(settle_row 600)"
+screen "$case_dir/adb/dump-3.xml" "$(settle_row 500)"; screen "$case_dir/adb/dump-4.xml" "$(settle_row 500)"
+flow_file "$case_dir/flow.json" '{ "do": "scroll", "value": "up" }'
+run_flow "$case_dir/flow.json" YUKTI_SCROLL_SETTLE_S=10
+begin "scroll: on Android the step reads after the swipe until the screen holds still"
+status_is 0; reads_are 4; has out.txt "scroll held still after 4 reads"; lacks out.txt "still moving"
+[ "$(grep -m1 -e 'input swipe' -e 'uiautomator dump' "$case_dir/adb/log" 2>/dev/null | grep -c 'input swipe')" = 1 ] || no "a read came before the swipe"
+verdict
+
+# A screen that never holds still (an animation) gets the ceiling, a line, and
+# the next step.
+dev_case scroll-settle-ceiling
+for i in 1 2 3 4 5 6 7 8 9; do screen "$case_dir/adb/dump-$i.xml" "$(settle_row $(( 2000 - i * 100 )))"; done
+printf '0.3' > "$case_dir/adb/dump-delay"
+flow_file "$case_dir/flow.json" '{ "do": "scroll", "value": "down" }' '{ "do": "tapId", "value": "row" }'
+run_flow "$case_dir/flow.json" YUKTI_SCROLL_SETTLE_S=1
+begin "scroll: on Android a screen still moving at the ceiling is left with a line, and the flow goes on"
+status_is 0; has out.txt "scroll: the screen was still moving 1s after the swipe - going on to the next step"
+has out.txt "scroll still moving after"; has adb/log "input tap"
+[ "$(cat "$case_dir/adb/dumps" 2>/dev/null || echo 0)" -lt 9 ] || no "the reads went on past the ceiling"
+verdict
+
+# Sideways the step reads to aim, as before, and nothing after the swipe.
+dev_case scroll-settle-sideways
+screen "$case_dir/adb/dump-1.xml" '<node index="0" text="" resource-id="com.example:id/row" class="android.widget.HorizontalScrollView" package="com.example" content-desc="" scrollable="true" bounds="[0,800][1080,1100]" />'
+flow_file "$case_dir/flow.json" '{ "do": "scroll", "value": "left" }'
+run_flow "$case_dir/flow.json"
+begin "scroll: on Android left and right are not waited on"
+status_is 0; reads_are 1; has adb/log "input swipe"; lacks out.txt "held still"
+verdict
+
+# A still screen read slower than the ceiling is still read twice, and called
+# still: the ceiling is looked at between reads, from the second read on.
+dev_case scroll-settle-slow-read
+screen "$case_dir/adb/dump-1.xml" "$(settle_row 500)"
+printf '1.2' > "$case_dir/adb/dump-delay"
+flow_file "$case_dir/flow.json" '{ "do": "scroll", "value": "down" }'
+run_flow "$case_dir/flow.json" YUKTI_SCROLL_SETTLE_S=1
+begin "scroll: on Android a still screen read slower than the ceiling is not called moving"
+status_is 0; reads_are 2; has out.txt "scroll held still after 2 reads"; lacks out.txt "still moving"
+verdict
+
+# A ceiling with a leading zero is not read as an octal number: the default.
+dev_case scroll-settle-env-zero
+screen "$case_dir/adb/dump-1.xml" "$(settle_row 500)"
+flow_file "$case_dir/flow.json" '{ "do": "scroll", "value": "down" }'
+run_flow "$case_dir/flow.json" YUKTI_SCROLL_SETTLE_S=08
+begin "scroll: YUKTI_SCROLL_SETTLE_S=08 falls back to the default ceiling"
+status_is 0; has out.txt "scroll held still after 2 reads"; lacks out.txt "value too great"
+verdict
+
+# The reads after the swipe are reads of the flow: a scroll that is the first
+# step to read starts the helper as any other step would, and the flow goes on
+# reading through it.
+helper_case scroll-settle-cold-helper
+helper_screen "$case_dir/adb/helper-1.xml" "$(hnode TextView title Today)"
+screen "$case_dir/adb/dump-1.xml" "$(node TextView title Today)"
+flow_file "$case_dir/flow.json" '{ "do": "scroll", "value": "down" }' '{ "do": "assertId", "value": "title" }'
+run_helper flow "$case_dir/flow.json"
+begin "scroll: the first step to read, a scroll still lets the flow start the helper"
+status_is 0; has adb/log "am instrument"; file_absent adb/dumps
+has out.txt "by the helper, 0 by uiautomator dump"; has out.txt "scroll held still after 2 reads"
 verdict; helper_done
 
 # Known, and measured on a device rather than here: a read that catches the list

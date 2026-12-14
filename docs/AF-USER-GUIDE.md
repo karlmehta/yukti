@@ -393,8 +393,13 @@ row that does not claim the gesture can be taken for a press on it. Measured on
 this app: a `scroll left` across the Settings list opened the share sheet of the
 row it crossed. Use a direction where something actually scrolls that way.
 
-Whatever the direction, a `scroll` step does not wait for the app to settle, and
-never has. An assertion written straight after one can read a screen that is
+On Android, `scroll up` and `scroll down` wait for the screen to hold still
+before the next step: two reads in a row with every element in the same place,
+for about 2 seconds at most. A screen that keeps moving (an animation) is left
+with a warning and the flow goes on.
+
+`scroll left`, `scroll right` and every `scroll` on iOS do not wait for the app
+to settle. An assertion written straight after one can read a screen that is
 still moving; put a `wait` or a `waitFor` between them.
 
 ### Landing clear of the edges

@@ -4113,7 +4113,54 @@ scroll_step(){
   # fails the step before a keyboard is closed for it.
   case "${1:-down}" in up|down|left|right) ;; *) die "scroll: '${1:-down}' is not a direction - use up, down, left or right";; esac
   kb_before_swipe scroll || :
-  scroll "${1:-down}"; }
+  scroll "${1:-down}"
+  case "${1:-down}" in up|down) ! is_android || scroll_settle;; esac; }
+# A plain `scroll` up or down on Android lets go at speed (#233): `input swipe`
+# lifts the finger while it still moves, and the page runs on past the finger
+# after the swipe has returned. The next swipe then lands on a page that is still
+# moving, and a tap right after it stops the page instead of pressing - in a
+# React Native list near its top, where the second swipe is taken by
+# pull-to-refresh, every tap in the list stays dead until the next swipe. So the
+# step returns once the screen holds still: two reads in a row with every element
+# where it was. A read that failed is a screen that did not hold still. A screen
+# that never holds still (an animation, a carousel) gets SCROLL_SETTLE_S seconds
+# and the flow goes on with a line: the wait is there so that the next step
+# lands, it fails nothing. The ceiling is looked at between reads and only from
+# the second read on: a read is never cut short, and a still screen read slower
+# than the ceiling (a dump takes 2.4 s) still gets the second read that says it
+# is still. Only the step waits - the blind swipe inside a search has its own
+# pause after it, and a swipe sideways is a fifth of a row in 300 ms.
+# YUKTI_SCROLL_SETTLE_S sets the ceiling, for the tests.
+SCROLL_SETTLE_S=2
+scroll_settle(){ local t0 end lim n=0 prev="" cur xml ms errf
+  case "${YUKTI_SCROLL_SETTLE_S:-}" in ''|*[!0-9]*|0*) lim="$SCROLL_SETTLE_S";; *) lim="$YUKTI_SCROLL_SETTLE_S";; esac
+  # The tree held for this step is the screen before the swipe.
+  HELD_TREE=""; t0="$(now)"; end=$(( $(us_of "$t0") + lim * 1000000 ))
+  errf="$(mktemp "${TMPDIR:-/tmp}/yukti-settle.XXXXXX" 2>/dev/null)" || errf=""
+  while :; do
+    n=$(( n + 1 )); cur="none $n"
+    # A read that dies takes its subshell and nothing else. Its error goes to a
+    # file of its own beside the step's, removed after the read, so that no
+    # error of the step is left behind for a read the step does not need - and
+    # the read is still a read inside a flow, which may start the helper.
+    if xml="$(YUKTI_STEP_ERR="${YUKTI_STEP_ERR:+$YUKTI_STEP_ERR.settle}" aui 2>"${errf:-/dev/null}")"; then
+      cur="$(printf '%s' "$xml" | { grep -o 'bounds="[^"]*"' || :; } | cksum)"
+      [ -z "$errf" ] || cat "$errf" >&2
+    elif [ -n "$errf" ]; then
+      sed '$d' "$errf" >&2
+      printf '  · scroll: a read after the swipe failed (%s) - taken as a screen still moving\n' "$(tail -n 1 "$errf" | sed 's/^[^ ]* //')" >&2
+    fi
+    [ -z "${YUKTI_STEP_ERR:-}" ] || rm -f "$YUKTI_STEP_ERR.settle" "$YUKTI_STEP_ERR.settle.kind" 2>/dev/null || true
+    ms=$(( ($(us_of "$(now)") - $(us_of "$t0")) / 1000 ))
+    if [ "$cur" = "$prev" ]; then printf '  · scroll held still after %d reads, %d ms\n' "$n" "$ms" >&2; break; fi
+    if [ "$n" -ge 2 ] && [ "$(us_of "$(now)")" -ge "$end" ]; then
+      printf '  · scroll still moving after %d reads, %d ms\n' "$n" "$ms" >&2
+      warn "scroll: the screen was still moving ${lim}s after the swipe - going on to the next step"
+      break
+    fi
+    prev="$cur"
+  done
+  [ -z "$errf" ] || rm -f "$errf" 2>/dev/null || true; }
 scroll(){ local d="${1:-down}" w h
   case "$d" in up|down|left|right) ;; *) die "scroll: '$d' is not a direction - use up, down, left or right";; esac
   if is_android; then apaths

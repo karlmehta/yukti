@@ -784,9 +784,19 @@ On iOS the sideways swipe goes across the middle of the screen and says nothing:
 the tree there does not report which elements scroll. Written, not measured - no
 Mac.
 
-No `scroll` step waits for the app to settle, in any direction, and none ever
-has. An assertion written straight after one can read a moving screen: leave a
-`wait` or a `waitFor` between them.
+On Android a `scroll up` or `scroll down` step returns once the screen holds
+still (#233). `input swipe` lifts the finger while it still moves, and the page
+runs on past the finger after the swipe: the next swipe landed on a moving page,
+and a tap right after it stopped the page instead of pressing. The step now
+reads the screen after the swipe until two reads in a row put every element in
+the same place. After 2 seconds - looked at between reads, and never before the
+second read - a screen still moving (an animation, a carousel) is left with a
+warning and the flow goes on. A `wait` after such a `scroll` should no longer be
+needed (written, not yet measured on a device).
+
+`scroll left` and `scroll right`, and every `scroll` on iOS, do not wait for the
+app to settle. An assertion written straight after one can read a moving
+screen: leave a `wait` or a `waitFor` between them.
 
 `"edges":"clear"` keeps swiping until the element sits a fifth of the band in
 from both ends, and fails naming its position if it never does. A row under a
