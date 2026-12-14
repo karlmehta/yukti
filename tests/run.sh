@@ -1910,6 +1910,25 @@ begin "dismiss on iOS: a dismiss label under a tab button is not a pop-up - left
 status_is 0; taps_are 0; has out.txt "dismiss: 'Skip' is covered by tab-progress - not a pop-up, left alone"
 verdict
 
+# #230 on iOS: the label inside a longer text is no button; the whole label is.
+ilabel(){ printf '{"type":"StaticText","role_description":"text","AXUniqueId":"","AXLabel":"%s","frame":{"x":42,"y":%s,"width":300,"height":60}}' "$1" "$2"; }
+ios_case ios-dismiss-word-in-text
+tree "$case_dir/idb/desc-1.json" "$(ilabel 'We will remind you later about the rest' 600)"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_ios "$case_dir/flow.json"
+begin "dismiss on iOS: a label inside a longer text is not an interstitial - nothing is tapped"
+status_is 0; taps_are 0; lacks out.txt "dismissed"
+verdict
+
+ios_case ios-dismiss-whole-label
+tree "$case_dir/idb/desc-1.json" "$(ilabel 'We will remind you later about the rest' 600)" "$(ilabel LATER 800)"
+tree "$case_dir/idb/desc-2.json" "$(ilabel 'We will remind you later about the rest' 600)"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_ios "$case_dir/flow.json"
+begin "dismiss on iOS: an element that is the whole label, in another case, is tapped"
+status_is 0; taps_are 1; has out.txt "dismissed 'Later'"
+verdict
+
 ios_case ios-dismiss-unknown
 tree "$case_dir/idb/desc-1.json" "$(iskip)"
 flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
@@ -2013,6 +2032,38 @@ flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
 run_dismiss
 begin "dismiss: a native dialog of the app (android:id/ buttons) is tapped as before"
 status_is 0; dtaps_are "300 1750|"; lacks out.txt "left alone"
+verdict
+
+# The whole label (#230): a card's subtitle with the word "later" in it is no
+# button. dismiss found it as "Later" and tapped its centre six times.
+D_LONG="$(dnode com.example "" "We will remind you later about the rest of the steps" false 42,1110,1038,1269)"
+dev_case dismiss-word-in-text
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$D_LONG"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: a label inside a longer text is not an interstitial - nothing is tapped"
+status_is 0; fake_used; dtaps_are ""; lacks out.txt "dismissed"
+verdict
+
+dev_case dismiss-whole-label
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$D_LONG" "$(dnode com.example "" Later true 100,1700,500,1800)"
+screen "$case_dir/adb/dump-2.xml" "$D_ROOT" "$D_LONG"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: a button that is the whole label is tapped, the longer text beside it is not"
+status_is 0; dtaps_are "300 1750|"; has out.txt "dismissed 'Later'"
+verdict
+
+dev_case dismiss-whole-label-other-case
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$(dnode com.example "" LATER true 100,1700,500,1800)"
+screen "$case_dir/adb/dump-2.xml" "$D_ROOT"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: a button with the label in another case is tapped, as before"
+status_is 0; dtaps_are "300 1750|"; has out.txt "dismissed 'Later'"
 verdict
 
 dev_case dismiss-key-no-variant

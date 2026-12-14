@@ -756,6 +756,13 @@ step stops and says so, without reading the screen a seventh time - it does not
 claim to know what is left on it. A screen that answers every tap with another
 interstitial is news, not something to keep tapping at.
 
+A label is the whole text or description of an element, in any case (#230). A
+card's subtitle that held the word "later" in a long sentence was taken for a
+"Later" button, and its centre was tapped six times. Now "later" inside a longer
+text is no button; a button "Later" or "LATER" is. An id is no label either: the
+element must say the label, not be named after it. This is the rule `assertText`
+uses by default, with the case folded.
+
 A label does not say whose button it is (#227). A card had a footer button
 "Skip" of its own; `dismiss` took it for a pop-up, the card moved on to its next
 question, the keyboard came up, and the taps after the first went into the
