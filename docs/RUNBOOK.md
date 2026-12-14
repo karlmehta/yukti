@@ -414,7 +414,8 @@ flow sets the same stop on any screen size. Either share left out stays at the
 centre, `100%` is the last pixel inside, and a point off the screen fails the
 step. On iOS the point is checked like the centre is: a thumb with an id of its
 own over it fails the step as covered, so tap the thumb by its id or the track
-away from it.
+away from it. On Android a point under a bar pinned over the element's list
+fails as covered too (#225, below).
 
 ```json
 {"do":"tapId","value":"slider-track","at":{"x":"50%"}}
@@ -830,15 +831,19 @@ foot draws the button over the last rows of the list, and those rows are still
 in the tree and on the screen. The engine takes a bar from the tree: a node drawn
 after the list (later in the tree, outside the list and its containers) whose top
 is inside the visible part of the list, whose bottom reaches the foot of that
-part, which is at least half as wide as the list, and which holds something to
-touch or read. Then the band of `scrollToText` / `scrollToId` ends at the top of
-the bar, the search swipes until the element stands above it (the log says
-`a bar is pinned over the list from y N`), and the swipes start above the bar.
-A tap on a point inside such a bar (`tapId`, `tapText`, `swipeId`, and dismiss)
-fails as `covered by <id>`, as on iOS, and `assertId` on an element under it
-fails. Not seen as a bar: a footer laid out below the list, a plain shape with
-nothing in it (a fade), a narrow floating button, and a bar raised over the list
-from before it in the tree (z-index). A wide transparent layer at the foot of the
+part, and which holds something to touch or read. Then, in the column of the
+element, the band of `scrollToText` / `scrollToId` ends at the top of the bar,
+and the search swipes until the element stands above it (the log says `a bar is
+pinned over the list from y N`); with `"edges":"clear"` it stands the band's
+margin above it. A bar of any width counts in its own column: the raised middle
+button of a tab bar laid out below the list, which sticks up into its last rows,
+is one. A bar at least half as wide as the list also ends the part of the list a
+swipe starts in. A tap on a point inside a bar (`tapId`, `tapText`, `swipeId`,
+and dismiss) fails as `covered by <id>`, as on iOS, and `assertId` on an element
+under one fails. Not seen as a bar: a footer laid out below the list that does
+not reach into it, a plain shape with nothing in it (a fade), a button floating
+over the list that does not reach its foot, and a bar raised over the list from
+before it in the tree (z-index). A wide transparent layer at the foot of the
 screen that lets touches through is read as a bar. iOS is unchanged: its tree is
 flat and does not say what is drawn over what; there the hit test of the tap
 stops the tap. Checked against the fake adb only; not yet run on a device.

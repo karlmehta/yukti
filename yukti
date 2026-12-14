@@ -2625,19 +2625,25 @@ print("covered",cover)
 # A bar is a node that the tree draws over the list - it comes after the whole
 # list in the order of the tree, as a later sibling of the list or of one of its
 # containers, so it is neither the list, nor in it, nor around it - and that
-# sits at the bottom of the list's visible part: its top inside that part, its
-# bottom at or past the part's lower edge, and at least half the width of the
-# list. It has to hold something a person can touch or read (a node that is
-# clickable, or has a text or a label): a plain shape drawn over the end of a
-# list, a fade, takes no touch and hides nothing that matters. The visible part
-# is the list clipped to the band of the search, as list_probe clips it.
+# sits at the bottom of the list's visible part: its top inside that part, and
+# its bottom at or past the part's lower edge. It has to hold something a person
+# can touch or read (a node that is clickable, or has a text or a label): a
+# plain shape drawn over the end of a list, a fade, takes no touch and hides
+# nothing that matters. The visible part is the list clipped to the band of the
+# search, as list_probe clips it.
+# Its width matters where the whole list is meant. The band of a search and the
+# hit test ask about one element, so they take a bar of any width in the column
+# of that element (its centre, or the tap point): a raised button in the middle
+# of a tab bar laid out below the list sticks up into the list's last rows, and
+# a tap there goes to that button. The visible part of the list, where a swipe
+# may start (list_probe), ends only at a bar at least half as wide as the list:
+# a narrow one leaves most of the list's foot free.
 # What this does not see: a bar that comes before the list in the tree and is
-# raised over it (a z-index), a bar that does not reach the bottom of the list,
-# a narrow button floating over it (less than half its width), and anything
-# over a list on iOS, whose tree is flat (there the tap's hit test stops the
-# tap). And it cannot see that a bar lets touches through (a wide transparent
-# layer at the foot of the screen that holds a small button): such a layer
-# reads as a bar.
+# raised over it (a z-index), a button that floats over the list and does not
+# reach its foot, and anything over a list on iOS, whose tree is flat (there the
+# tap's hit test stops the tap). And it cannot see that a bar lets touches
+# through (a wide transparent layer at the foot of the screen that holds a small
+# button): such a layer reads as a bar.
 # No single quote in here: it is put in front of single-quoted Python below.
 PIN_PY='
 import re as _pre
@@ -2660,7 +2666,8 @@ def pin_content(n):
     for k in n.iter("node"):
         if k.get("clickable")=="true" or (k.get("text") or "").strip() or (k.get("content-desc") or "").strip(): return True
     return False
-def pin_bars(ix,L,top,bot):
+def pin_bars(ix,L,top,bot,x=None):
+    # x None: the bars as wide as half the list; else any bar over column x.
     nodes,end,par=ix; b=pin_box(L)
     if not b: return []
     v1,v2,w=max(b[1],top),min(b[3],bot),b[2]-b[0]
@@ -2670,7 +2677,8 @@ def pin_bars(ix,L,top,bot):
         k=pin_box(n)
         if not k or not (k[2]>k[0] and k[3]>k[1]): continue
         if not (v1<k[1]<v2) or k[3]<v2: continue
-        if 2*(min(k[2],b[2])-max(k[0],b[0]))<w: continue
+        if x is None and 2*(min(k[2],b[2])-max(k[0],b[0]))<w: continue
+        if x is not None and not (k[0]<=x<k[2]): continue
         if not pin_content(n): continue
         out.append((n,k))
     return out
@@ -2682,12 +2690,12 @@ def pin_lists(ix,t):
         p=par.get(id(p))
     return out
 def pin_top(ix,L,top,bot):
-    # Where the highest bar over the list L starts, or None.
+    # Where the highest bar at least half as wide as the list L starts, or None.
     tops=[k[1] for n,k in pin_bars(ix,L,top,bot)]
     return min(tops) if tops else None
-def pin_cut(ix,t,top,bot):
-    # The same for every list that holds t.
-    tops=[c for c in (pin_top(ix,L,top,bot) for L in pin_lists(ix,t)) if c is not None]
+def pin_cut(ix,t,top,bot,x):
+    # The highest bar over column x of every list that holds t.
+    tops=[k[1] for L in pin_lists(ix,t) for n,k in pin_bars(ix,L,top,bot,x)]
     return min(tops) if tops else None
 def pin_match(n,q,mode):
     # The rule of afind: an id is the resource-id segment (the whole id when
@@ -2723,7 +2731,7 @@ for t in nodes:
     if not pin_match(t,q,mode) or not at(pin_box(t)): continue
     hit=None
     for L in pin_lists(ix,t):
-        for n,k in pin_bars(ix,L,top,bot):
+        for n,k in pin_bars(ix,L,top,bot,x):
             if at(k): hit=n; break
         if hit is not None: break
     if hit is None: print("ok"); sys.exit(0)
@@ -5155,8 +5163,8 @@ print(rid,fp,lp,*main,dur,*ctl,dur*2,",".join(seam) or "-",over,a1,a2,c1,c2,at o
 # One line on stderr per search: how many swipes it took and how long, for the
 # same reason as the line per read.
 # band_cut <query> <id|text> <x> <y> <screen height> - with the tree held: the
-# top of a bar pinned over a list that holds the element whose centre is x,y
-# (#225, PIN_PY), or nothing. The band of the search ends there: an element
+# top of a bar pinned over a list that holds the element whose centre is x,y,
+# in the column of x (#225, PIN_PY), or nothing. The band of the search ends there: an element
 # whose centre is under the bar is not on the screen for the user, and the
 # search swipes once more to bring it above the bar. Android only: the iOS tree
 # is flat and says nothing of what is drawn over what. No list on the screen,
@@ -5174,7 +5182,7 @@ ix=pin_index(root); cuts=[]
 for t in ix[0]:
     b=pin_box(t)
     if not b or ((b[0]+b[2])//2,(b[1]+b[3])//2)!=(x,y) or not pin_match(t,q,mode): continue
-    c=pin_cut(ix,t,top,bot)
+    c=pin_cut(ix,t,top,bot,x)
     if c is not None: cuts.append(c)
 if cuts: print(min(cuts))
 ' "$1" "$2" "$3" "$4" "$5" "$BAND_TOP" "$BAND_BOTTOM" "$BASIS_H" 2>/dev/null || true; }

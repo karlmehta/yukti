@@ -4526,14 +4526,57 @@ begin "pinned bar: a plain shape over the foot of the list is no bar - 0 swipes,
 status_is 0; lacks adb/log "input swipe"; has adb/log "input tap 540 2100"; lacks out.txt "covered"
 verdict
 
-# A narrow button floating over the list is no bar either (a limit: a target
-# under it is not seen as covered).
+# A narrow button over the foot of the list ends the band in its own column
+# only: a target elsewhere is in the band as before.
 dev_case pin-narrow
 screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 2100)")$(pbar '[880,1900][1040,2200]' '<node index="0" text="" resource-id="com.example:id/fab" class="android.widget.Button" package="com.example" content-desc="Add" clickable="true" scrollable="false" bounds="[880,1900][1040,2200]" />')")"
 flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target" }' '{ "do": "tapId", "value": "target" }'
 run_flow "$case_dir/flow.json"
-begin "pinned bar: a narrow button over the list is no bar - 0 swipes, the tap goes"
+begin "pinned bar: a narrow button over the list leaves the other columns alone - 0 swipes, the tap goes"
 status_is 0; lacks adb/log "input swipe"; has adb/log "input tap 540 2100"
+verdict
+
+# A tab bar laid out below the list (from 2200), with its middle button raised
+# into the last rows of the list (from 2100): the band ends there in that column,
+# and a tap under the button goes to the button.
+PTABS='<node index="0" text="" resource-id="com.example:id/tabs" class="android.view.ViewGroup" package="com.example" content-desc="" clickable="false" scrollable="false" bounds="[0,2200][1080,2400]"><node index="0" text="Home" resource-id="com.example:id/tab-home" class="android.widget.Button" package="com.example" content-desc="" clickable="true" scrollable="false" bounds="[0,2210][432,2390]" /><node index="0" text="" resource-id="com.example:id/tab-mid" class="android.widget.Button" package="com.example" content-desc="Add" clickable="true" scrollable="false" bounds="[432,2100][648,2390]" /></node>'
+dev_case pin-raised-tab
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 2100)")$PTABS")"
+screen "$case_dir/adb/dump-2.xml" "$(pframe "$(idify "$(dlist B Target 1300)")$PTABS")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target" }' '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: a raised tab over the list's last rows - the search swipes the id above it, and the tap goes to the id"
+status_is 0; count_is adb/log "input swipe" 1; has out.txt "a bar is pinned over the list from y 2100"
+has adb/log "input tap 540 1300"; lacks adb/log "input tap 540 2100"
+verdict
+
+dev_case pin-raised-tab-tap
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 2100)")$PTABS")"
+flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: tapId under a raised tab fails as covered by the tab, nothing tapped"
+status_is 1; has out.txt "'target' at 540,2100 is covered by tab-mid - not tapped"; lacks adb/log "input tap"
+verdict
+
+# "edges":"clear" keeps the margin of the band's edge above the bar as well:
+# the band of this screen (164 to 2306) has a margin of 428, so the id has to
+# stand above 1900 - 428 = 1472. At 1500 it is swiped once more, at 1300 it is
+# clear.
+dev_case pin-clear
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 1500)")$(pbar)")"
+screen "$case_dir/adb/dump-2.xml" "$(pframe "$(idify "$(dlist B Target 1300)")$(pbar)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: with edges clear the id has to stand the band's margin above the bar"
+status_is 0; count_is adb/log "input swipe" 1; has out.txt "a bar is pinned over the list from y 1900"
+verdict
+
+dev_case pin-clear-none
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 1500)")")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: with edges clear and no bar, 1500 is clear as before - 0 swipes"
+status_is 0; lacks adb/log "input swipe"
 verdict
 
 # The helper's tree is read the same way.
