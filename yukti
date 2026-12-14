@@ -743,7 +743,13 @@ if mode in ("assert","id") and not (SX2>SX1 and SY2>SY1): sys.exit(3)
 # (React Native gives a nested Text one only with accessibilityRole="link"),
 # and a tap on a centre would prove nothing.
 # assertCountId takes it too (#47): the options inside one row, counted by id.
-scope=(sys.argv[6].lower() if len(sys.argv)>6 else ""); sbox=None; part=False
+# Which element of several with the id (#180) comes after the id, past a KV
+# character: a number is "inIndex", the element "index" would pick for that id
+# (top to bottom, then left to right, see pick below); "any" is "inAny", every
+# element with the id, and a match inside any one of them counts. With neither
+# the element is the first in the tree, as it always was. An index past the
+# last element is status 4 as well, with the number of elements on the output.
+scope,_,which=(sys.argv[6].lower() if len(sys.argv)>6 else "").partition("\x1d"); sboxes=[]; ins=[]; part=False
 if scope and mode=="text" and not (SX2>SX1 and SY2>SY1): sys.exit(3)
 if scope and mode in ("assert","text","id"):
     for m in re.finditer(r"<node\b[^>]*>", xml):
@@ -757,8 +763,10 @@ if scope and mode in ("assert","text","id"):
         if not (x2>x1 and y2>y1): continue
         cx,cy=(x1+x2)//2,(y1+y2)//2
         if not (SX1<=cx<SX2 and SY1<=cy<SY2): continue
-        sbox=(x1,y1,x2,y2); break
-    if sbox is None: sys.exit(4)
+        ins.append((x1,y1,x2,y2))
+        if not which: break
+    if not ins: sys.exit(4)
+    sboxes=ins[:1]
 best=None; best_box=None; best_score=0; zero=None; off=None; best_state=None
 # A tree read with the rows below the fold (#116, helper_full_tree) is asked in
 # two more ways. Such a row comes upside down: its top is where it stands in the
@@ -784,6 +792,11 @@ if out=="fullend":
 # path defines the same function; keep the two identical. A tap match scores at
 # least 2 and best_score starts below that, so a tie never meets an empty winner.
 def inside(a,b): return b[0]<=a[0] and b[1]<=a[1] and a[2]<=b[2] and a[3]<=b[3] and a!=b
+# A node within the element an "in" names, with the pixel of #226 (see the
+# candidate loop below).
+def within(a,b):
+    tol=1 if (a[2]>a[0] and a[3]>a[1]) else 0
+    return b[0]-tol<=a[0] and b[1]-tol<=a[1] and a[2]<=b[2]+tol and a[3]<=b[3]+tol
 # "index" (#46) and the count (#47) ask for every match, not for the winner,
 # and both read the one list built here: the candidates that pass the filters
 # the winner passes (inside "in", of real size, the centre on the screen) and
@@ -810,6 +823,11 @@ def pick(cands):
         if rows and abs(cy-rows[-1][0])<min(h,rows[-1][1])/2: rows[-1][2].append(c)
         else: rows.append((cy,h,[c]))
     return [c for r in rows for c in sorted(r[2],key=lambda c:(c[1][0]+c[1][2])/2)]
+if which and ins:
+    sboxes=[c[1] for c in pick([(10,b) for b in ins])]
+    if which!="any":
+        if int(which)>=len(sboxes): print(len(sboxes)); sys.exit(4)
+        sboxes=[sboxes[int(which)]]
 idx=(sys.argv[7] if len(sys.argv)>7 else ""); enum=bool(idx) or out=="count"; cands=[]
 # Expanded (#183) has no attribute: React Native gives an expanded node the
 # action ACTION_COLLAPSE and a collapsed one ACTION_EXPAND, and the screen
@@ -892,9 +910,8 @@ for m in re.finditer(r"<node\b[^>]*>", xml):
     # tolerance they need is #199. Only a node of real size gets the pixel: a
     # cell scrolled past the edge of a strip comes with its corners crossed
     # ([189,290][89,458]), and is judged as it was before.
-    tol=1 if (x2>x1 and y2>y1) else 0
-    if sbox and not (sbox[0]-tol<=x1 and sbox[1]-tol<=y1 and x2<=sbox[2]+tol and y2<=sbox[3]+tol): continue
-    if sbox and mode=="text" and q not in (text,desc):
+    if sboxes and not any(within((x1,y1,x2,y2),b) for b in sboxes): continue
+    if sboxes and mode=="text" and q not in (text,desc):
         if q in text or q in desc: part=True
         continue
     if not (x2>x1 and y2>y1):   # zero-area node: in the tree, not on the screen
@@ -923,6 +940,9 @@ for m in re.finditer(r"<node\b[^>]*>", xml):
                 expanded_of(a("actions")))
 if enum:
     ms=pick(cands)
+    # "inAny" with a count (#180): one count for each element with the id, in
+    # their order, and the step passes when one of them holds.
+    if out=="count" and which=="any": print(*[sum(1 for c in ms if within(c[1],b)) for b in sboxes]); sys.exit(0)
     if out=="count": print(len(ms)); sys.exit(0)
     # No match at all is out of range as well, with 0 - except for "why", which
     # then says whether a namesake is at zero size or off the screen, and for
@@ -2208,14 +2228,19 @@ if mode in ("assert","id") and not (SW>0 and SH>0): sys.exit(3)   # 3 = read, no
 # tapText takes it too (#146), with the Android rule: only a whole match counts,
 # and only one on the screen - inside the element, nothing is searched for.
 # assertCountId too (#47), by id.
-scope=(sys.argv[5].lower() if len(sys.argv)>5 else ""); sbox=None; part=False
+# "inIndex" and "inAny" (#180) come after the id, past a KV character, as on
+# Android: the element "index" would pick for the id, or all of them.
+scope,_,which=(sys.argv[5].lower() if len(sys.argv)>5 else "").partition("\x1d"); sboxes=[]; ins=[]; part=False
 if scope and mode=="text" and not (SW>0 and SH>0): sys.exit(3)
 if scope and mode in ("assert","text","id"):
     for e in els:
         if str(e.get("AXUniqueId") or e.get("identifier") or "").lower()!=scope: continue
         if centre(e) is None: continue
-        x,y,w,h=frame(e); sbox=(x,y,x+w,y+h); break
-    if sbox is None: sys.exit(4)
+        x,y,w,h=frame(e); ins.append((x,y,x+w,y+h))
+        if not which: break
+    if not ins: sys.exit(4)
+    sboxes=ins[:1]
+def inbox(x,y,w,h): return any(b[0]<=x and b[1]<=y and x+w<=b[2] and y+h<=b[3] for b in sboxes)
 def emit(e,xy):
     # The frame in the same coordinates as the centre above it: whatever the
     # scale of this idb build, a share of the screen is the same share, and a
@@ -2286,6 +2311,11 @@ def pick(cands):
         if rows and abs(cy-rows[-1][0])<min(h,rows[-1][1])/2: rows[-1][2].append(c)
         else: rows.append((cy,h,[c]))
     return [c for r in rows for c in sorted(r[2],key=lambda c:(c[1][0]+c[1][2])/2)]
+if which and ins:
+    sboxes=[c[1] for c in pick([(10,b) for b in ins])]
+    if which!="any":
+        if int(which)>=len(sboxes): print(len(sboxes)); sys.exit(4)
+        sboxes=[sboxes[int(which)]]
 idx=(sys.argv[6] if len(sys.argv)>6 else ""); enum=bool(idx) or out=="count"; cands=[]
 def cand(e,score,xy):
     x,y,w,h=frame(e); cands.append((score,(x,y,x+w,y+h),xy,e))
@@ -2312,9 +2342,7 @@ for e in els:
                 if zero is None: zero=bx
             elif off is None: off=bx
             continue
-        if sbox:
-            x,y,w,h=frame(e)
-            if not (sbox[0]<=x and sbox[1]<=y and x+w<=sbox[2] and y+h<=sbox[3]): continue
+        if sboxes and not inbox(*frame(e)): continue
         if enum: cand(e,10,xy); continue
         emit(e,xy); sys.exit(0)
     if mode=="assert":
@@ -2326,9 +2354,7 @@ for e in els:
         elif not (q_raw and q_raw in (label_raw, value_raw, title_raw)): continue
         xy=centre(e)
         if xy is None: continue
-        if sbox:
-            x,y,w,h=frame(e)
-            if not (sbox[0]<=x and sbox[1]<=y and x+w<=sbox[2] and y+h<=sbox[3]): continue
+        if sboxes and not inbox(*frame(e)): continue
         if enum: cand(e,10,xy); continue
         emit(e,xy); sys.exit(0)
     if not (q and (q in ident or q in label or q in value or q in title)): continue
@@ -2345,8 +2371,8 @@ for e in els:
     # scroll_to needs their coordinates to know which way to scroll - but a
     # candidate that is actually on screen outranks one that is not, so a namesake
     # further down a list can no longer take the tap away from the visible one.
-    if sbox:
-        if not (sbox[0]<=x and sbox[1]<=y and x+w<=sbox[2] and y+h<=sbox[3]): continue
+    if sboxes:
+        if not inbox(x,y,w,h): continue
         if q not in (label,value,title):
             if q in label or q in value or q in title: part=True
             continue
@@ -2376,6 +2402,7 @@ for e in els:
     best=(int(x+w/2),int(y+h/2)); best_el=e; best_score=score
 if enum:
     ms=pick(cands)
+    if out=="count" and which=="any": print(*[sum(1 for c in ms if b[0]<=c[1][0] and b[1]<=c[1][1] and c[1][2]<=b[2] and c[1][3]<=b[3]) for b in sboxes]); sys.exit(0)
     if out=="count": print(len(ms)); sys.exit(0)
     if not ms and part and not (zero or off): sys.exit(11)
     if not ms and out!="why": print(0,0); sys.exit(5)
@@ -2604,12 +2631,12 @@ tap_text(){ local xy st=0 grow="${2:-$SCROLL_GROW_WAIT}" in="${3:-}" idx="${4:-}
   [ -z "$in" ] || { xy="$(find_el "$1" text exact centre "$in" "$idx")" || st=$?
     case "$st" in
       0) ;;
-      4) die "$(lookup_err 4 "$in")";;
-      5) die "$(index_miss "$idx" "$xy" "'$1' in the element with id '$in'")";;
-      11) die "'$1' is part of a longer text in the element with id '$in' and has no element of its own to tap - a link inside a text gets one when the app marks it as a link (accessibilityRole=\"link\")";;
+      4) die "$(lookup_err 4 "$in" "$xy")";;
+      5) die "$(index_miss "$idx" "$xy" "'$1' in $(in_el "$in")")";;
+      11) die "'$1' is part of a longer text in $(in_el "$in") and has no element of its own to tap - a link inside a text gets one when the app marks it as a link (accessibilityRole=\"link\")";;
       *) lookup_die "$st";;
     esac
-    [ -n "$xy" ] || die "no element matching '$1' on the screen in the element with id '$in'"
+    [ -n "$xy" ] || die "no element matching '$1' on the screen in $(in_el "$in")"
     tap_checked "$1" text $xy "$in" "$idx"; return; }
   case "$grow" in ''|*[!0-9]*|0) die "tapText: timeout must be a whole number of seconds greater than zero, got '$grow'";; esac
   if [ -n "$idx" ]; then
@@ -3249,9 +3276,9 @@ assert_text(){ local q="${1:-}" m="${2:-exact}" in="${3:-}" idx="${4:-}" xy st=0
   [ -n "$q" ] || die "assertText needs a non-empty value"
   case "$m" in exact|contains) ;; *) die "assertText: unknown match '$m' - use exact or contains";; esac
   xy="$(find_el "$q" assert "$m" centre "$in" "$idx")" || st=$?
-  [ "$st" -ne 5 ] || die "assert FAILED ($m match): $(index_miss "$idx" "$xy" "'$q'${in:+ in the element with id '$in'}")"
-  [ "$st" -eq 0 ] || die "assert FAILED: $(lookup_err "$st" "$in")"
-  [ -z "$in" ] || { [ -n "$xy" ] && ok "assert ($m) in '$in': '$q'${idx:+ index $idx} on screen at $xy" || die "assert FAILED ($m match): '$q' not in the element with id '$in'"; return; }
+  [ "$st" -ne 5 ] || die "assert FAILED ($m match): $(index_miss "$idx" "$xy" "'$q'${in:+ in $(in_el "$in")}")"
+  [ "$st" -eq 0 ] || die "assert FAILED: $(lookup_err "$st" "$in" "$xy")"
+  [ -z "$in" ] || { [ -n "$xy" ] && ok "assert ($m) in $(in_short "$in"): '$q'${idx:+ index $idx} on screen at $xy" || die "assert FAILED ($m match): '$q' not in $(in_el "$in")"; return; }
   [ -n "$xy" ] && ok "assert ($m): '$q'${idx:+ index $idx} on screen at $xy" || die "assert FAILED ($m match): '$q' not on screen"; }
 # Explicit-selector variants. tapText/assertText match on visible text and can
 # land on a neighbouring caption; these two take an accessibility id / resource-id
@@ -3273,6 +3300,22 @@ assert_text(){ local q="${1:-}" m="${2:-exact}" in="${3:-}" idx="${4:-}" xy st=0
 # here as well (#167); for "in" the second argument is IN_FOR, so the reader
 # knows the missing id is the container's and not the one looked for in it.
 IN_FOR=' (named by "in")'
+# "in" reaches the steps as the id, and with "inIndex" or "inAny" (#180) as the
+# id, a KV character and which one: a number, or "any". The lookups take it as
+# it is; these three put it into words. in_short for the line of a pass,
+# in_el for a sentence, in_miss for an element that is not there: no element
+# with the id, in the words of tapId, or fewer of them than "inIndex" asks for -
+# the lookup hands over how many there were.
+in_which(){ case "$1" in *$'\x1d'*) printf '%s' "${1#*$'\x1d'}";; esac; }
+in_short(){ local id="${1%%$'\x1d'*}" w; w="$(in_which "$1")"
+  case "$w" in '') printf "'%s'" "$id";; any) printf "any '%s'" "$id";; *) printf "'%s' index %s" "$id" "$w";; esac; }
+in_el(){ local id="${1%%$'\x1d'*}" w; w="$(in_which "$1")"
+  case "$w" in '') printf "the element with id '%s'" "$id";; any) printf "any element with id '%s'" "$id";;
+    *) printf "the element with id '%s' index %s" "$id" "$w";; esac; }
+in_miss(){ local id="${1%%$'\x1d'*}" w n="${2:-}" e=elements; w="$(in_which "$1")"
+  case "$w:$n" in :*|any:*|*:|*:0|*:*[!0-9]*) id_miss "$id" "$IN_FOR"; return 0;; esac
+  [ "$n" = 1 ] && e=element
+  printf "index %s is out of range: %s %s with id '%s'%s on the screen (the index counts from 0, top to bottom, then left to right)" "$w" "$n" "$e" "$id" "$IN_FOR"; }
 id_miss(){ local q="$1" for="${2:-}" w unit
   # The step has failed already, on a read that worked: a second read that does
   # not work - the device gone in between - leaves the words as they were rather
@@ -3355,7 +3398,8 @@ assert_count(){ local q="${1:-}" kind="${2:-assert}" op="${3:-}" n="${4:-}" m="$
   [ "$op" != atLeast ] || [ "$n" -gt 0 ] || die "assertCount: at least 0 passes on any screen - ask for at least 1, or use exact or atMost"
   case "$m" in exact|contains) ;; *) die "assertCount: unknown match '$m' - use exact or contains";; esac
   got="$(find_el "$q" "$kind" "$m" count "$in")" || st=$?
-  [ "$st" -eq 0 ] || die "assertCount FAILED: $(lookup_err "$st" "$in")"
+  [ "$st" -eq 0 ] || die "assertCount FAILED: $(lookup_err "$st" "$in" "$got")"
+  [ "$(in_which "$in")" != any ] || { count_any "$q" "$kind" "$op" "$n" "$m" "$in" "$got" "$words"; return; }
   case "$got" in ''|*[!0-9]*) die "assertCount FAILED: the lookup gave no count";; esac
   case "$op" in
     atLeast) [ "$got" -ge "$n" ] && held=1;;
@@ -3364,9 +3408,28 @@ assert_count(){ local q="${1:-}" kind="${2:-assert}" op="${3:-}" n="${4:-}" m="$
   esac
   if [ "$kind" = id ]; then what="assertCount id"; [ "$got" = 1 ] && q="$got element with id '$q'" || q="$got elements with id '$q'"
   else what="assertCount ($m match)"; [ "$got" = 1 ] && q="$got element matches '$q'" || q="$got elements match '$q'"; fi
-  q="$q${in:+ in the element with id '$in'}"
+  q="$q${in:+ in $(in_el "$in")}"
   [ -n "$held" ] || die "$what FAILED: $q on the screen, expected $words $n"
   ok "$what: $q on the screen, $words $n"; }
+# assertCount with "inAny" (#180): the lookup counts inside each element with
+# the "in" id, in the order of the screen, and the step passes when one of the
+# counts holds - "a row with exactly two options", not two options in all the
+# rows together. The line names the first element that holds, and every count.
+count_any(){ local q="$1" kind="$2" op="$3" n="$4" m="$5" in="$6" got="$7" words="$8" id="${6%%$'\x1d'*}" c i=0 hit="" what noun
+  case "$got" in ''|*[!0-9\ ]*) die "assertCount FAILED: the lookup gave no count";; esac
+  for c in $got; do
+    case "$op" in
+      atLeast) [ "$c" -ge "$n" ] && hit="$i";;
+      exact)   [ "$c" -eq "$n" ] && hit="$i";;
+      atMost)  [ "$c" -le "$n" ] && hit="$i";;
+    esac
+    [ -z "$hit" ] || break; i=$((i + 1))
+  done
+  if [ "$kind" = id ]; then what="assertCount id"; noun="elements with id '$q'"; [ "$n" = 1 ] && noun="element with id '$q'"
+  else what="assertCount ($m match)"; noun="matches of '$q'"; [ "$n" = 1 ] && noun="match of '$q'"; fi
+  set -- $got
+  [ -n "$hit" ] || die "$what FAILED: none of the $# elements with id '$id' on the screen holds $words $n $noun - counted ${got// /, }, top to bottom"
+  ok "$what: the element with id '$id' index $hit holds $words $n $noun on the screen - counted ${got// /, }, top to bottom"; }
 # The state a step asks of an element (#103): "selected=true checked=false", as
 # the flow builder writes it. state_miss <id> <want> <cx> <cy> <selected>
 # <checked> <expanded> prints what does not hold, in words, or nothing; state_words says
@@ -3728,7 +3791,9 @@ lookup_err(){ case "${1:-1}" in
     # The element an "in" names is not on the screen (#102); the id comes second.
     # It says why as tapId does (#167): not in the tree, or there with no area
     # or off the screen - and that the id is the container's, not the target's.
-    4) if [ -n "${2:-}" ]; then id_miss "$2" "$IN_FOR"; else printf "no element with id ''"; fi;;
+    # With "inIndex" (#180) the third argument is what the lookup printed: how
+    # many elements with the id there were.
+    4) if [ -n "${2:-}" ]; then in_miss "$2" "${3:-}"; else printf "no element with id ''"; fi;;
     *) printf '%s' "cannot read the screen - see the error above";; esac; }
 # The negative assertions. Absence is the one verdict where an EMPTY answer is the
 # pass, which makes it the one verdict that a missing answer passes by accident:
@@ -3805,9 +3870,12 @@ assert_not_text(){ local q="${1:-}" m="${2:-exact}" in="${3:-}" xy st=0
   [ -n "$q" ] || die "assertNotText needs a non-empty value"
   case "$m" in exact|contains) ;; *) die "assertNotText: unknown match '$m' - use exact or contains";; esac
   xy="$(find_el "$q" assert "$m" centre "$in")" || st=$?
-  [ "$st" -eq 0 ] || die "assertNot FAILED: $(lookup_err "$st" "$in")"
-  [ -z "$in" ] || { [ -z "$xy" ] || die "assertNot FAILED ($m match): '$q' IS in the element with id '$in', at $xy"
-    ok "assertNot ($m) in '$in': '$q' not in that element"; return; }
+  [ "$st" -eq 0 ] || die "assertNot FAILED: $(lookup_err "$st" "$in" "$xy")"
+  # With "inAny" (#180) the text is in none of the elements with the id.
+  [ "$(in_which "$in")" != any ] || { [ -z "$xy" ] || die "assertNot FAILED ($m match): '$q' IS in an element with id '${in%%$'\x1d'*}', at $xy"
+    ok "assertNot ($m) in $(in_short "$in"): '$q' in none of them"; return; }
+  [ -z "$in" ] || { [ -z "$xy" ] || die "assertNot FAILED ($m match): '$q' IS in $(in_el "$in"), at $xy"
+    ok "assertNot ($m) in $(in_short "$in"): '$q' not in that element"; return; }
   [ -z "$xy" ] || die "assertNot FAILED ($m match): '$q' IS on the screen, at $xy"
   ok "assertNot ($m): '$q' not on the current screen$(root_only_note)"; }
 assert_not_id(){ local q="${1:-}" xy st=0
@@ -3906,13 +3974,13 @@ wait_s(){ pause_s "${1:-2}" wait; }
 #
 # With an index (#46) the poll waits for that match: fewer matches is "not
 # there yet", and the timeout says how many there were.
-wait_for(){ local q="${1:-}" t="${2:-10}" m="${3:-exact}" mode="${4:-assert}" opt="${5:-}" in="${6:-}" want="${7:-}" idx="${8:-}" xy readable=1 lst=1 nosc=0 t0 el label why="" msg miss="" many=""
+wait_for(){ local q="${1:-}" t="${2:-10}" m="${3:-exact}" mode="${4:-assert}" opt="${5:-}" in="${6:-}" want="${7:-}" idx="${8:-}" xy readable=1 lst=1 nosc=0 t0 el label why="" msg miss="" many="" inmiss=""
   [ -n "$q" ] || die "waitFor needs a non-empty value"
   case "$mode $q" in "id "*"$IDS_SEP"*) wait_for_any "$q" "$t" "$opt"; return;; esac
   case " $want " in *" expanded="*) local AUI_ACTIONS=1;; esac
   case "$t" in ''|*[!0-9]*|0) die "waitFor: timeout must be a whole number of seconds greater than zero, got '$t'";; esac
   case "$m" in exact|contains) ;; *) die "waitFor: unknown match '$m' - use exact or contains";; esac
-  [ "$mode" = id ] && label="waitFor id" || label="waitFor ($m match)${in:+ in '$in'}"
+  [ "$mode" = id ] && label="waitFor id" || label="waitFor ($m match)${in:+ in $(in_short "$in")}"
   [ -z "$idx" ] || label="$label, index $idx"
   say "$label: up to ${t}s for '$q'${want:+, $(state_words "$want")}"
   t0=$SECONDS
@@ -3923,7 +3991,7 @@ wait_for(){ local q="${1:-}" t="${2:-10}" m="${3:-exact}" mode="${4:-assert}" op
       if [ -n "$xy" ] && [ -n "$want" ]; then miss="$(state_miss "$q" "$want" $xy)"; [ -z "$miss" ] || xy=""; [ -n "$xy" ] && { set -- $xy; xy="$1 $2"; }; fi
       [ -n "$xy" ] && { el=$((SECONDS - t0)); ok "$label: '$q' on screen at $xy after ${el}s${want:+, $(state_words "$want")}"; return 0; }
     else lst=$?
-      if [ "$lst" -eq 4 ]; then readable=1; nosc=1; many=""
+      if [ "$lst" -eq 4 ]; then readable=1; nosc=1; many=""; inmiss="$xy"
       elif [ "$lst" -eq 5 ]; then readable=1; nosc=0; miss=""; many="$xy"
       else readable=0; fi
     fi
@@ -3958,9 +4026,9 @@ wait_for(){ local q="${1:-}" t="${2:-10}" m="${3:-exact}" mode="${4:-assert}" op
     else lst=$?; [ "$lst" -eq 5 ] || die "$label FAILED after ${t}s waiting for '$q': $(lookup_err "$lst")"; case "$xy" in "0 "*) ;; *) many="$xy";; esac; fi
   fi
   if [ -n "$in" ]; then
-    [ "$nosc" = 1 ] && why="$(id_miss "$in" "$IN_FOR")" || why="not in the element with id '$in'"
+    [ "$nosc" = 1 ] && why="$(in_miss "$in" "$inmiss")" || why="not in $(in_el "$in")"
   fi
-  [ -z "$many" ] || why="$(index_miss "$idx" "$many" "$([ "$mode" = id ] && printf "id '%s'" "$q" || printf "'%s'" "$q")${in:+ in the element with id '$in'}")"
+  [ -z "$many" ] || why="$(index_miss "$idx" "$many" "$([ "$mode" = id ] && printf "id '%s'" "$q" || printf "'%s'" "$q")${in:+ in $(in_el "$in")}")"
   msg="'$q' not on screen after ${t}s${why:+ - $why}"
   if [ "$opt" = optional ]; then
     FLOW_OPT_MISS="$msg"; skipped "$label: $msg - optional, the flow goes on"; return 0
@@ -6550,7 +6618,8 @@ BOX_RELATIONS = ("above", "apart", "below", "leftOf", "rightOf")
 # of a run and nothing else: the step runs the same with it or without it.
 # "optional" lets a waitForId time out without failing the flow; no other step
 # takes it.
-# "in" limits a text check to one element, named by id (#102).
+# "in" limits a text check to one element, named by id (#102). "inIndex" and
+# "inAny" say which of several elements with that id (#180).
 # "shows" is what a field that filters its input holds after `type` (#128).
 # "selected" and "checked" ask an element found by id for its state (#103),
 # and "expanded" (#183).
@@ -6571,10 +6640,14 @@ INDEX_VERBS = ("tapText", "optionalTapText", "tapId", "clearTextId",
 # "op" and "count" are what assertCount compares the number of matches with (#47).
 COUNT_VERBS = ("assertCount", "assertCountId")
 COUNT_OPS = ("atLeast", "exact", "atMost")
+# Which of the elements with the "in" id the step looks inside (#180): the N-th,
+# counted as "index" counts (#46), or any of them. Without either, the first in
+# the tree, as before.
+IN_WHICH = ("inIndex", "inAny")
 # "at" is a point inside the element tapId taps, as shares of its box (#129).
 # "toX" and "toY" are where a swipe ends (#48).
 STEP_KEYS = (set(KEYS) | {"with", "when", "box", "title", "optional", "in", "shows", "wheel", "state", "at", "toX", "toY",
-                          "index", "op", "count"} | set(STATE_KEYS))
+                          "index", "op", "count"} | set(STATE_KEYS) | set(IN_WHICH))
 # The steps that read a point, and the keys they read it from.
 XY_VERBS = {"tap": ("x", "y"), "clearText": ("x", "y"), "swipe": ("x", "y", "toX", "toY")}
 IN_VERBS = ("assertText", "assertNotText", "waitFor", "tapText", "assertCount", "assertCountId")
@@ -6761,14 +6834,18 @@ def ids_of(step, at, scope, src):
     return CSEP.join(out)
 
 def in_of(step, at, scope, src):
-    if "in" not in step: return ""
+    keys = [k for k in ("in",) + IN_WHICH if k in step]
+    if not keys: return ""
     verb = step.get("do", "")
     # The text checks and tapText (#146) and nothing else: a step that ignored
     # the key would tell the author its lookup was limited to an element when
     # it was not.
     if verb not in IN_VERBS:
-        fail('%s: step \'%s\' does not take "in" - only %s do'
-             % (at, verb, ", ".join(IN_VERBS)))
+        fail('%s: step \'%s\' does not take "%s" - only %s do'
+             % (at, verb, keys[0], ", ".join(IN_VERBS)))
+    if "in" not in step:
+        fail('%s: "%s" says which of the elements with the "in" id to look '
+             'inside - name that id with "in"' % (at, keys[0]))
     v = step["in"]
     if v is None or isinstance(v, (dict, list, bool)):
         fail('%s: "in" is the id of the element the text has to be in, for '
@@ -6778,8 +6855,29 @@ def in_of(step, at, scope, src):
     # words about an id nobody wrote.
     if not v:
         fail('%s: "in" is empty - name the id of the element or drop the key' % at)
-    if SEP in v or END in v:
+    if SEP in v or END in v or KV in v:
         fail('%s: "in" contains a character the runner separates fields with' % at)
+    # Which one travels after the id, past KV: the lookups read it there (#180).
+    if len(keys) > 2:
+        fail('%s: "inIndex" and "inAny" do not go together - one element with '
+             'the id, or any of them' % at)
+    if "inAny" in step:
+        a = step["inAny"]
+        # A boolean and nothing else, as "optional": "false" as text is truthy.
+        if not isinstance(a, bool):
+            fail('%s: "inAny" is true or false, got %s' % (at, json.dumps(a)))
+        if not a: return v
+        # Counted inside one element or across all of them: the step would not
+        # say which, so it names the element with "inIndex" instead.
+        if "index" in step:
+            fail('%s: "index" does not go with "inAny" - it would not say whether '
+                 'it counts inside one element or across all of them; name the '
+                 'element with "inIndex"' % at)
+        return v + KV + "any"
+    if "inIndex" in step:
+        return v + KV + whole(step["inIndex"], "inIndex", at, scope, src,
+                              'the number of the element with the "in" id, from 0, '
+                              "counted top to bottom, then left to right")
     return v
 
 def shows_of(step, at, scope, src):
@@ -7365,7 +7463,7 @@ PY
                      [ -n "$FLOW_ART" ] || die "screenshot produced no file"
                      ok "shot → $FLOW_ART";;
         tap)         tap $(flow_xy "$x" "$y");;
-        tapText)     say "tap '$val'${inid:+ in '$inid'}${idx:+ index $idx}"; tap_text "$val" "$tmo" "$inid" "$idx";;
+        tapText)     say "tap '$val'${inid:+ in $(in_short "$inid")}${idx:+ index $idx}"; tap_text "$val" "$tmo" "$inid" "$idx";;
         optionalTapText) tap_text_optional "$val" "$idx";;
         scroll)      scroll_step "${val:-down}";;
         swipe)       swipe_step "$x" "$y" "${to% *}" "${to#* }";;
