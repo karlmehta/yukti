@@ -127,7 +127,7 @@ A flow is `{ "name": "...", "steps": [ ... ] }`. Common step verbs:
 | `{"do":"tapId","value":"submit"}` | tap the element with this a11y id / `resource-id` segment, or the full `resource-id` when the value names the package (`com.android.permissioncontroller:id/permission_deny_button`), exact match. A point under something drawn over the element fails the step as covered: on iOS anything the hit test answers, on Android a bar pinned over the element's list |
 | `{"do":"tapId","value":"slider-track","at":{"x":"50%"}}` | tap a point inside that element instead of its centre: `x` and `y` are whole shares of its width and height from its left and top edge, written with `%`; one left out stays at the centre, and `100%` is the last pixel inside. A share, not pixels, so the same flow sets the same slider stop on a phone and on a tablet. The point has to be on the screen. On iOS a thumb with an id of its own over the point fails the step as covered - tap the thumb by its id, or the track away from it. On Android a point under a bar pinned over the element's list fails as covered too. Check the value the app shows or saves after the tap |
 | `{"do":"assertText","value":"Logged"}` | verify the text is on screen (the test's checkpoint — perceivable text only, no scroll). Matches the whole label, case as written; add `"match":"contains"` for a partial match; add `"in":"<id>"` to look only inside that element; in a list whose rows repeat the id, `"inIndex":N` looks inside the N-th row (counted as `"index"` counts) and `"inAny":true` inside any row |
-| `{"do":"assertId","value":"weight_card"}` | verify an element with this id is on screen. On Android an element under a bar pinned over its list fails: the user does not see it there |
+| `{"do":"assertId","value":"weight_card"}` | verify an element with this id is on screen. On Android an element under a bar pinned over its list fails, when the bar covers half its width: the user does not see it there |
 | `{"do":"assertBox","value":"Reconnect","box":{"minX":16,"maxX":"95%"}}` | verify the box of the element with this label: `minWidth`, `minHeight`, `maxWidth`, `maxHeight` for the size, `minX`, `minY`, `maxX`, `maxY` for the edges. Pixels (`48`), dp (`"48dp"`) or a share of the screen (`"5%"`) |
 | `{"do":"assertBoxId","value":"primary-cta","box":{"minWidth":"48dp","minHeight":"48dp"}}` | the same check, matching the id exactly - here the touch-target minimum |
 | `{"do":"assertBoxId","value":"chat-pill","box":{"above":"tab-bar"}}` | the box against another element, named by its id: `above`, `below`, `leftOf`, `rightOf`, or `apart` (the two do not overlap) |
@@ -471,6 +471,10 @@ The misses to tell apart:
 - with `"edges":"clear"`, `is at the end of the list and cannot be moved clear of
   the band edge` - the element is there, the list cannot move it any further, and
   it is still under the edge. Usually that is content hidden under a fixed bar.
+- on Android, `under a bar pinned over its list, and the swipes did not bring it
+  above the bar` - the list ended (or the swipes ran out) with the element's
+  centre under a footer or a raised tab drawn over the list, where the user does
+  not see it; with or without `"edges":"clear"`.
 
 `tapText` searches the same way, waits at the end of the list the same way
 (`"timeout"` on the step sets it), and carries the same reasons after

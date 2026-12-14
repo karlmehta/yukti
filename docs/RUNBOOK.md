@@ -827,26 +827,38 @@ above the screen needs `"direction":"up"`. Written and checked against the fake
 idb and the fake adb only; not yet run on a device or a simulator.
 
 A bar pinned over the list (#225), Android. A form with a pinned button at its
-foot draws the button over the last rows of the list, and those rows are still
-in the tree and on the screen. The engine takes a bar from the tree: a node drawn
+foot draws a footer over the last rows of the list, and those rows are still in
+the tree and on the screen. The engine takes a bar from the tree: a node drawn
 after the list (later in the tree, outside the list and its containers) whose top
 is inside the visible part of the list, whose bottom reaches the foot of that
-part, and which holds something to touch or read. Then, in the column of the
-element, the band of `scrollToText` / `scrollToId` ends at the top of the bar,
-and the search swipes until the element stands above it (the log says `a bar is
-pinned over the list from y N`); with `"edges":"clear"` it stands the band's
-margin above it. A bar of any width counts in its own column: the raised middle
-button of a tab bar laid out below the list, which sticks up into its last rows,
-is one. A bar at least half as wide as the list also ends the part of the list a
-swipe starts in. A tap on a point inside a bar (`tapId`, `tapText`, `swipeId`,
-and dismiss) fails as `covered by <id>`, as on iOS, and `assertId` on an element
-under one fails. Not seen as a bar: a footer laid out below the list that does
-not reach into it, a plain shape with nothing in it (a fade), a button floating
-over the list that does not reach its foot, and a bar raised over the list from
-before it in the tree (z-index). A wide transparent layer at the foot of the
-screen that lets touches through is read as a bar. iOS is unchanged: its tree is
-flat and does not say what is drawn over what; there the hit test of the tap
-stops the tap. Checked against the fake adb only; not yet run on a device.
+part, and which holds something to touch or read - inside it in the tree, or
+drawn after it inside its frame. The second is how the app draws a form's footer:
+an empty box from the footer's top to the foot of the screen, and the button as
+the box's next sibling, ending short of the foot; the bar is the box, from its
+top. A node inside a list that also holds the list (a card of the page over the
+foot of a strip that scrolls sideways inside the page) is no bar over it: it
+scrolls with the page. Then, in the column of the element, the band of
+`scrollToText` / `scrollToId` ends at the top of the bar, and the search swipes
+until the element stands above it (the log says `a bar is pinned over the list
+from y N`); with `"edges":"clear"` it stands the band's margin above it. When the
+list ends (or the swipes run out) with the element still under the bar, the step
+fails: `under a bar pinned over its list, and the swipes did not bring it above
+the bar`. A bar of any width counts in its own column: the raised middle button
+of a tab bar laid out below the list, which sticks up into its last rows, is one.
+A bar at least half as wide as the list also ends the part of the list a swipe
+starts in. A tap on a point inside a bar (`tapId`, `tapText`, `optionalTapText`,
+`swipeId`, `swipeText`, and dismiss) fails as `covered by <id>`, as on iOS
+(`optionalTapText` and dismiss leave it alone and go on), and `assertId` on an
+element under one fails - when the bar also covers half the element's width: a
+row as wide as the list under a narrow raised tab is still seen. Not seen as a
+bar: a footer laid out below the list that does not reach into it, an empty
+shape with nothing drawn in its frame (a fade), a button floating over the list
+with nothing behind it that reaches the list's foot, and a bar raised over the
+list from before it in the tree (z-index). A wide transparent layer at the foot
+of the screen that lets touches through, with a button drawn in it, is read as a
+bar. iOS is unchanged: its tree is flat and does not say what is drawn over
+what; there the hit test of the tap stops the tap. Checked against the fake adb
+and against saved trees of the app (1080x2400); not yet run on a device.
 
 On Android an up or down swipe goes down the middle of the screen, from 70% of
 its height to 30% of it (the other way for `up`). It used to be a fixed 400 pixels
