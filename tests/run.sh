@@ -4421,6 +4421,132 @@ begin "scroll: on iOS a speed with a leading zero (007) stops the step and says 
 status_is 1; has out.txt "is '007'"; lacks idb/log "ui swipe"
 verdict
 
+# ── a bar pinned over a list (#225) ─────────────────────────────────────────
+# The list of dlist (y 200 to 2200 on the fake 1080x2400 screen) in a frame,
+# and after it in the tree - drawn over it - a bar from y 1900 to the foot of
+# the list that holds a button "save" (1950 to 2150), as a form with a pinned
+# button draws it. The band of a search ends at 2306 on this screen, so a row
+# at 2100 is in the band unless the bar ends it.
+# pframe <nodes> - the nodes inside a frame the size of the screen.
+pframe(){ printf '<node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example" content-desc="" scrollable="false" bounds="[0,0][1080,2400]">%s</node>' "$1"; }
+# pbar [bounds] [inner] - the bar, by default at [0,1900][1080,2200] with the
+# button; the inner node may be given instead (empty: a plain shape).
+PBTN='<node index="0" text="Save" resource-id="com.example:id/save" class="android.widget.Button" package="com.example" content-desc="" clickable="true" scrollable="false" bounds="[40,1950][1040,2150]" />'
+pbar(){ printf '<node index="0" text="" resource-id="com.example:id/save-bar" class="android.view.ViewGroup" package="com.example" content-desc="" clickable="false" scrollable="false" bounds="%s">%s</node>' "${1:-[0,1900][1080,2200]}" "${2-$PBTN}"; }
+
+dev_case pin-search
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 2100)")$(pbar)")"
+screen "$case_dir/adb/dump-2.xml" "$(pframe "$(idify "$(dlist B Target 1300)")$(pbar)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target" }' '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: scrollToId swipes an id under a bar pinned over the list until it stands above the bar, and the tap goes to it"
+status_is 0; count_is adb/log "input swipe" 1; has out.txt "· search 1 swipes"
+has out.txt "a bar is pinned over the list from y 1900 - the band ends there"
+has adb/log "input tap 540 1300"; lacks adb/log "input tap 540 2100"
+verdict
+
+# The visible part of the list ends at the bar: the swipe is drawn on 200 to
+# 1900, from the row at 1300 (64% of the way) 40% of that part up. Without the
+# bar it is the line of a list from 200 to 2200, 1500 to 700, as scroll-dump.
+dev_case pin-search-text
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(dlist A Target 2100)$(pbar)")"
+screen "$case_dir/adb/dump-2.xml" "$(pframe "$(dlist B Target 1300)$(pbar)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: scrollToText swipes as well, on the part of the list above the bar"
+status_is 0; count_is adb/log "input swipe" 1; has out.txt "· search 1 swipes"
+has adb/log "input swipe 540 1300 540 620 510"
+verdict
+
+dev_case pin-tap-covered
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 2100)")$(pbar)")"
+flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: tapId on Android on a point under the bar fails as covered, by the button's id, nothing tapped"
+status_is 1; has out.txt "'target' at 540,2100 is covered by save - not tapped"; lacks adb/log "input tap"
+verdict
+
+dev_case pin-tap-text-covered
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(dlist A Target 2100)$(pbar)")"
+flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "Target", "index": 0 }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: tapText on Android (index, no scroll) on a point under the bar fails as covered"
+status_is 1; has out.txt "'Target' at 540,2100 is covered by save - not tapped"; lacks adb/log "input tap"
+verdict
+
+dev_case pin-tap-bar-itself
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 2100)")$(pbar)")"
+flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "save" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: the bar's own button is not covered by its bar"
+status_is 0; has adb/log "input tap 540 2050"; lacks out.txt "covered"
+verdict
+
+dev_case pin-assert-under
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 2100)")$(pbar)")"
+flow_file "$case_dir/flow.json" '{ "do": "assertId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: assertId on an id under the bar does not pass as on the screen"
+status_is 1; has out.txt "assert FAILED: 'target' at 540,2100 is covered by save - a bar pinned over its list"
+verdict
+
+dev_case pin-assert-above
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 1300)")$(pbar)")"
+flow_file "$case_dir/flow.json" '{ "do": "assertId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: assertId on an id above the bar passes, as before"
+status_is 0; has out.txt "assert id: 'target' on screen at 540 1300"
+verdict
+
+# Screens with no bar over the list: the search and the tap as before.
+dev_case pin-none
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 2100)")")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target" }' '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: no bar - the same id is in the band, 0 swipes, and tapped, as before"
+status_is 0; lacks adb/log "input swipe"; has out.txt "· search 0 swipes"; has adb/log "input tap 540 2100"
+lacks out.txt "pinned"
+verdict
+
+# A footer laid out below the list, not over it: the list ends at 1900.
+dev_case pin-footer-below
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 1700)" | sed 's/\[0,200\]\[1080,2200\]/[0,200][1080,1900]/')$(pbar)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target" }' '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: a footer below the list is no bar over it - 0 swipes, the tap goes"
+status_is 0; lacks adb/log "input swipe"; has adb/log "input tap 540 1700"; lacks out.txt "pinned"
+verdict
+
+# A plain shape over the foot of the list (a fade) holds nothing to touch or read.
+dev_case pin-fade
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 2100)")$(pbar '[0,1900][1080,2200]' '')")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target" }' '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: a plain shape over the foot of the list is no bar - 0 swipes, the tap goes"
+status_is 0; lacks adb/log "input swipe"; has adb/log "input tap 540 2100"; lacks out.txt "covered"
+verdict
+
+# A narrow button floating over the list is no bar either (a limit: a target
+# under it is not seen as covered).
+dev_case pin-narrow
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 2100)")$(pbar '[880,1900][1040,2200]' '<node index="0" text="" resource-id="com.example:id/fab" class="android.widget.Button" package="com.example" content-desc="Add" clickable="true" scrollable="false" bounds="[880,1900][1040,2200]" />')")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target" }' '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: a narrow button over the list is no bar - 0 swipes, the tap goes"
+status_is 0; lacks adb/log "input swipe"; has adb/log "input tap 540 2100"
+verdict
+
+# The helper's tree is read the same way.
+helper_case pin-helper
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(idify "$(hlist A Target 2100)")" '<android.view.ViewGroup index="0" package="com.example" class="android.view.ViewGroup" text="" resource-id="com.example:id/save-bar" bounds="[0,1900][1080,2200]" displayed="true"><android.widget.Button index="0" package="com.example" class="android.widget.Button" text="Save" resource-id="com.example:id/save" clickable="true" bounds="[40,1950][1040,2150]" displayed="true" /></android.view.ViewGroup>'
+helper_screen "$case_dir/adb/helper-2.xml" "$(idify "$(hlist B Target 1300)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target" }'
+run_helper flow "$case_dir/flow.json"
+begin "pinned bar: with the helper's tree the search swipes too"
+status_is 0; gestures_are 1; has out.txt "a bar is pinned over the list from y 1900"
+verdict; helper_done
+
 # ── an element at zero size, and a wait that may end without it (#111, #112) ─
 # The root node comes first: the engine takes the first bounds of a dump as the
 # screen. The button is the case these were made for - in the tree, at a point.
