@@ -2615,12 +2615,12 @@ if plain and ident and vis[0]<vis[2] and vis[1]<vis[3] and at(vis) and not any(a
 print("covered",cover)
 '
 # A bar pinned over a list (#225), Android. A form with a pinned button at its
-# foot draws the button over the lower part of the scrolling list: the rows
-# there are in the tree, inside the list and inside the screen, and nothing a
-# lookup reads says the user cannot see or touch them. On a 720x1600 screen the
-# band of a search ends at y 1537, the bar started higher, and a toggle under it
-# was found with 0 swipes; the tap went to the button, and the form was saved
-# with the toggle off. So the tree is asked what lies over the list.
+# foot draws a footer over the lower part of the scrolling list: the rows there
+# are in the tree, inside the list and inside the screen, and nothing a lookup
+# reads says the user cannot see or touch them. On a 720x1600 screen the band of
+# a search ends at y 1537, the footer started higher, and a toggle under it was
+# found with 0 swipes; the tap went to the button, and the form was saved with
+# the toggle off. So the tree is asked what lies over the list.
 #
 # A bar is a node that the tree draws over the list - it comes after the whole
 # list in the order of the tree, as a later sibling of the list or of one of its
@@ -2629,8 +2629,18 @@ print("covered",cover)
 # its bottom at or past the part's lower edge. It has to hold something a person
 # can touch or read (a node that is clickable, or has a text or a label): a
 # plain shape drawn over the end of a list, a fade, takes no touch and hides
-# nothing that matters. The visible part is the list clipped to the band of the
-# search, as list_probe clips it.
+# nothing that matters. What it holds is taken by place, not by descent: the
+# nodes inside it in the tree, and the nodes drawn after it that lie inside its
+# frame. The app draws a form's footer flat: an empty box from the footer's top
+# to the foot of the screen, and the button as the NEXT sibling of the box, not
+# inside it; the button itself stops short of the foot (measured on the saved
+# trees of a form, 1080x2400: box [0,2114][1080,2400], button
+# [53,2169][1028,2284], the band ending at 2306). The box is painted (the
+# screenshot shows the footer from its top), so the bar starts at the box.
+# A node inside a list that also holds this list is no bar over it: it scrolls
+# with the page that holds both (a card of a page drawn over the foot of a strip
+# that scrolls sideways inside the page). The visible part is the list clipped
+# to the band of the search, as list_probe clips it.
 # Its width matters where the whole list is meant. The band of a search and the
 # hit test ask about one element, so they take a bar of any width in the column
 # of that element (its centre, or the tap point): a raised button in the middle
@@ -2639,11 +2649,11 @@ print("covered",cover)
 # may start (list_probe), ends only at a bar at least half as wide as the list:
 # a narrow one leaves most of the list's foot free.
 # What this does not see: a bar that comes before the list in the tree and is
-# raised over it (a z-index), a button that floats over the list and does not
-# reach its foot, and anything over a list on iOS, whose tree is flat (there the
-# tap's hit test stops the tap). And it cannot see that a bar lets touches
-# through (a wide transparent layer at the foot of the screen that holds a small
-# button): such a layer reads as a bar.
+# raised over it (a z-index), a button that floats over the list with nothing
+# behind it that reaches the list's foot, and anything over a list on iOS, whose
+# tree is flat (there the tap's hit test stops the tap). And it cannot see that
+# a bar lets touches through (a wide transparent layer at the foot of the
+# screen, drawn before a small button inside it): such a layer reads as a bar.
 # No single quote in here: it is put in front of single-quoted Python below.
 PIN_PY='
 import re as _pre
@@ -2662,26 +2672,8 @@ def pin_index(root):
             if end.get(id(c),-1)>e: e=end[id(c)]
         end[id(n)]=e
     return nodes,end,par
-def pin_content(n):
-    for k in n.iter("node"):
-        if k.get("clickable")=="true" or (k.get("text") or "").strip() or (k.get("content-desc") or "").strip(): return True
-    return False
-def pin_bars(ix,L,top,bot,x=None):
-    # x None: the bars as wide as half the list; else any bar over column x.
-    nodes,end,par=ix; b=pin_box(L)
-    if not b: return []
-    v1,v2,w=max(b[1],top),min(b[3],bot),b[2]-b[0]
-    if not (v2>v1 and w>0): return []
-    out=[]
-    for n in nodes[end[id(L)]+1:]:
-        k=pin_box(n)
-        if not k or not (k[2]>k[0] and k[3]>k[1]): continue
-        if not (v1<k[1]<v2) or k[3]<v2: continue
-        if x is None and 2*(min(k[2],b[2])-max(k[0],b[0]))<w: continue
-        if x is not None and not (k[0]<=x<k[2]): continue
-        if not pin_content(n): continue
-        out.append((n,k))
-    return out
+def pin_filled(n):
+    return n.get("clickable")=="true" or bool((n.get("text") or "").strip() or (n.get("content-desc") or "").strip())
 def pin_lists(ix,t):
     # The lists that hold t, nearest first: its ancestors that scroll.
     nodes,end,par=ix; out=[]; p=par.get(id(t))
@@ -2689,20 +2681,56 @@ def pin_lists(ix,t):
         if p.get("scrollable")=="true": out.append(p)
         p=par.get(id(p))
     return out
+def pin_bars(ix,L,top,bot,x=None):
+    # x None: the bars as wide as half the list; else any bar over column x.
+    # Each bar comes with its parts: the nodes it holds and the nodes drawn
+    # after it inside its frame, in the order of the tree.
+    nodes,end,par=ix; b=pin_box(L)
+    if not b: return []
+    v1,v2,w=max(b[1],top),min(b[3],bot),b[2]-b[0]
+    if not (v2>v1 and w>0): return []
+    outer={id(o) for o in pin_lists(ix,L)}
+    def rides(n):
+        p=par.get(id(n))
+        while p is not None and p.tag=="node":
+            if id(p) in outer: return True
+            p=par.get(id(p))
+        return False
+    rest=nodes[end[id(L)]+1:]; out=[]
+    for i,n in enumerate(rest):
+        k=pin_box(n)
+        if not k or not (k[2]>k[0] and k[3]>k[1]): continue
+        if not (v1<k[1]<v2) or k[3]<v2: continue
+        if x is None and 2*(min(k[2],b[2])-max(k[0],b[0]))<w: continue
+        if x is not None and not (k[0]<=x<k[2]): continue
+        if outer and rides(n): continue
+        parts=list(n.iter("node"))
+        for m in nodes[end[id(n)]+1:]:
+            mk=pin_box(m)
+            if mk and mk[2]>mk[0] and mk[3]>mk[1] and k[0]<=mk[0] and k[1]<=mk[1] and mk[2]<=k[2] and mk[3]<=k[3] and not (outer and rides(m)): parts.append(m)
+        if not any(pin_filled(m) for m in parts): continue
+        out.append((n,k,parts))
+    return out
 def pin_top(ix,L,top,bot):
     # Where the highest bar at least half as wide as the list L starts, or None.
-    tops=[k[1] for n,k in pin_bars(ix,L,top,bot)]
+    tops=[k[1] for n,k,p in pin_bars(ix,L,top,bot)]
     return min(tops) if tops else None
 def pin_cut(ix,t,top,bot,x):
     # The highest bar over column x of every list that holds t.
-    tops=[k[1] for L in pin_lists(ix,t) for n,k in pin_bars(ix,L,top,bot,x)]
+    tops=[k[1] for L in pin_lists(ix,t) for n,k,p in pin_bars(ix,L,top,bot,x)]
     return min(tops) if tops else None
 def pin_match(n,q,mode):
     # The rule of afind: an id is the resource-id segment (the whole id when
-    # the query names the package), a text is in the id, the text or the label.
+    # the query names the package); a label (dismiss, #230) is the whole text or
+    # label, any case, a closing mark left out, never a field; a text is in the
+    # id, the text or the label.
     if not q: return False
     rid=" ".join((n.get("resource-id") or "").split()).lower()
     if mode=="id": return (rid if ":id/" in q else rid.split("/")[-1])==q
+    if mode=="label":
+        lt=lambda v: " ".join(v.split()).lower().rstrip(" !.\u2026")
+        if (n.get("class") or "").endswith("EditText") or not lt(q): return False
+        return lt(q) in (lt(n.get("text") or ""),lt(n.get("content-desc") or ""))
     return any(q in " ".join(v.split()).lower() for v in (rid.split("/")[-1],n.get("text") or "",n.get("content-desc") or ""))
 def pin_name(n):
     rid=(n.get("resource-id") or "").split("/")[-1]
@@ -2710,15 +2738,22 @@ def pin_name(n):
 '
 # The Android hit test (#225): the tap point of a target inside a list is
 # covered when it lies in a bar pinned over that list (see PIN_PY). The target
-# is a node that matches the query and holds the point; when one such node is
-# not covered, the point is not. The cover is named by the node of the bar at
-# the point that is drawn last and has an id, else by the bar: an id or a
-# class, never a text. Anything else answers "ok", as before: there is no hit test on Android
-# to ask, and the tree alone cannot tell a cover in general.
+# is a node that matches the query and holds the point - the one whose centre
+# the point is, when there is one: a button of the bar whose id holds the word
+# of a tapText is not taken for the row under it. When one target is not
+# covered, the point is not. The cover is named by the part of the bar at the
+# point that is drawn last and has an id, else by the bar: an id or a class,
+# never a text. For assertId ("see") the bar has to cover half the width of the
+# element as well: a row as wide as the list whose centre is under a raised tab
+# a fifth as wide is still seen. Anything else answers "ok", as before: there is
+# no hit test on Android to ask, and the tree alone cannot tell a cover in
+# general. The band is scaled to the first node of the tree, the screen of the
+# lookup that found the target.
 AHIT_PY='
 import sys
 import xml.etree.ElementTree as ET
 q=" ".join(sys.argv[1].split()).lower(); mode=sys.argv[2]; x,y=int(sys.argv[3]),int(sys.argv[4])
+see=len(sys.argv)>8 and sys.argv[8]=="see"
 try: root=ET.fromstring(sys.stdin.read().strip())
 except ET.ParseError: print("unknown"); sys.exit(0)
 ix=pin_index(root); nodes=ix[0]
@@ -2726,30 +2761,34 @@ r=pin_box(nodes[0]) if nodes else None
 H=r[3] if r else 0
 top,bot=H*int(sys.argv[5])//int(sys.argv[7]),H*int(sys.argv[6])//int(sys.argv[7])
 at=lambda k: k and k[0]<=x<k[2] and k[1]<=y<k[3]
+ts=[(t,pin_box(t)) for t in nodes if pin_match(t,q,mode) and at(pin_box(t))]
+mid=[(t,b) for t,b in ts if ((b[0]+b[2])//2,(b[1]+b[3])//2)==(x,y)]
 cover=None
-for t in nodes:
-    if not pin_match(t,q,mode) or not at(pin_box(t)): continue
+for t,tb in (mid or ts):
     hit=None
     for L in pin_lists(ix,t):
-        for n,k in pin_bars(ix,L,top,bot,x):
-            if at(k): hit=n; break
+        for n,k,parts in pin_bars(ix,L,top,bot,x):
+            if not at(k): continue
+            if see and 2*(min(k[2],tb[2])-max(k[0],tb[0]))<tb[2]-tb[0]: continue
+            hit=(n,parts); break
         if hit is not None: break
     if hit is None: print("ok"); sys.exit(0)
     if cover is None:
-        named=[k for k in hit.iter("node") if at(pin_box(k)) and (k.get("resource-id") or "")]
-        cover=pin_name(named[-1] if named else hit)
+        named=[k for k in hit[1] if at(pin_box(k)) and (k.get("resource-id") or "")]
+        cover=pin_name(named[-1] if named else hit[0])
 print("covered",cover) if cover else print("ok")
 '
-# ahit <query> <id|text> <x> <y> - the Android hit test. It reads no screen: the
-# tree is the one the step holds, or the one the step's own lookup read last
-# (kept for the result, $YUKTI_LAST_TREE, inside a flow only). One read serves
-# the lookup and the test, as on iOS. With neither, or with no list on the
-# screen, it answers "ok" as Android always did.
+# ahit <query> <id|text|label> <x> <y> [see] - the Android hit test. It reads no
+# screen: the tree is the one the step holds, or the one the step's own lookup
+# read last (kept for the result, $YUKTI_LAST_TREE, inside a flow only). One
+# read serves the lookup and the test, as on iOS. With neither, or with no list
+# on the screen, it answers "ok" as Android always did. "see" is assertId's
+# question (is the element seen there), not the tap's.
 ahit(){ local tree="$HELD_TREE"
   if [ -z "$tree" ] && [ -n "${YUKTI_LAST_TREE:-}" ] && [ "$(cat "$YUKTI_LAST_TREE.step" 2>/dev/null)" = "${FLOW_IDX:-0}" ]; then
     tree="$(cat "$YUKTI_LAST_TREE" 2>/dev/null)" || tree=""; fi
   case "$tree" in *'scrollable="true"'*) ;; *) echo ok; return 0;; esac
-  printf '%s' "$tree" | "$PY" -c "$PIN_PY$AHIT_PY" "$1" "$2" "$3" "$4" "$BAND_TOP" "$BAND_BOTTOM" "$BASIS_H" 2>/dev/null || echo unknown; }
+  printf '%s' "$tree" | "$PY" -c "$PIN_PY$AHIT_PY" "$1" "$2" "$3" "$4" "$BAND_TOP" "$BAND_BOTTOM" "$BASIS_H" "${5:-tap}" 2>/dev/null || echo unknown; }
 ihit(){ local q="$1" mode="$2" x="$3" y="$4" in="${5:-}" idx="${6:-}" pt v box tree
   is_android && { ahit "$q" "$mode" "$x" "$y"; return 0; }
   paths; pt="$(timed point idb idb ui describe-point --udid "$(U)" "$x" "$y" 2>/dev/null)" || pt=""
@@ -2818,7 +2857,8 @@ tap_text(){ local xy st=0 grow="${2:-$SCROLL_GROW_WAIT}" in="${3:-}" idx="${4:-}
     [ -n "$xy" ] || die "no element matching '$1' on the screen"
     tap_checked "$1" text $xy "" "$idx"; return; fi
   xy="$(scroll_to "$1" down "" tapText "$grow")" || st=$?
-  case "$st" in 0) ;; 5) die "no element matching '$1'";; 6|7|8) die "no element matching '$1' - $(scroll_miss "$st" "'$1'" down "$grow")";; *) lookup_die "$st";; esac
+  # 12: under a bar pinned over its list (#225) - the tap below says covered.
+  case "$st" in 0|12) ;; 5) die "no element matching '$1'";; 6|7|8) die "no element matching '$1' - $(scroll_miss "$st" "'$1'" down "$grow")";; *) lookup_die "$st";; esac
   [ -n "$xy" ] || die "no element matching '$1'"; tap_checked "$1" text $xy; }  # auto-scrolls off-screen elements into view
 # The exception these two verbs enjoy is about an ABSENT label, and nothing else.
 # A device that refuses the tap is not an absent label: the status of `tap` is
@@ -3580,9 +3620,10 @@ assert_id(){ local q="${1:-}" want="${2:-}" idx="${3:-}"; [ -n "$q" ] || die "as
   assert_pinned "$q" $xy; ok "assert id: '$q'${idx:+ index $idx} on screen at $xy"; }
 # An element under a bar pinned over its list (#225) is not on the screen for
 # the user: assertId fails on it, on Android, by the hit test of a tap (ahit),
-# on the tree the lookup read. iOS asks nothing here, as before: its tree does
-# not say what is drawn over what.
-assert_pinned(){ is_android || return 0; local v; v="$(ahit "$1" id "$2" "$3")"
+# on the tree the lookup read - with the bar over half its width as well, so a
+# wide row under a narrow raised tab still passes. iOS asks nothing here, as
+# before: its tree does not say what is drawn over what.
+assert_pinned(){ is_android || return 0; local v; v="$(ahit "$1" id "$2" "$3" see)"
   case "$v" in covered\ *) die "assert FAILED: '$1' at $2,$3 is covered by ${v#covered } - a bar pinned over its list, the user does not see it there";; esac; }
 # An index past the last match (#46): the lookup left with status 5, the number
 # of matches it counted and the number that matched with a lower rank. The step
@@ -5125,6 +5166,9 @@ print(rid,fp,lp,*main,dur,*ctl,dur*2,",".join(seam) or "-",over,a1,a2,c1,c2,at o
 #                     where the list ends could not be seen
 #   9 + coordinates - it is on the screen, the list ended, and it is still not
 #                     clear of the edge; the position is live
+#  12 + coordinates - on Android, its centre is under a bar pinned over its
+#                     list (#225) and the list ended or the swipes ran out:
+#                     the user does not see it; the position is live
 #
 # The end of a list is read from the list, not from the screen. Two reads of the
 # whole screen that come out the same do not say the list ended: a swipe that
@@ -5277,7 +5321,7 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
       seen="$xy"
       # A bar pinned over the list ends the band (#225): the element has to
       # stand above it, clear of it by the same margin as of the band's edge.
-      phi="$hi"
+      phi="$hi"; pc=""
       case "$dir" in up|down) pc="$(band_cut "$lbl" "$mode" $xy "$h")"
         if [ -n "$pc" ] && [ "$pc" -lt "$bhi" ]; then phi=$(( pc - m ))
           [ -n "$pinned" ] || printf '  · a bar is pinned over the list from y %s - the band ends there\n' "$pc" >&2; pinned=1; fi;;
@@ -5469,7 +5513,11 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
   if [ -n "$ended" ]; then
     # The read that saw the end is also the last lookup: the element in it is
     # where it is going to stay.
-    if [ -n "$xy" ]; then printf '%s' "$xy"; [ "$clear" = clear ] && return 9; return 0; fi
+    # Under a bar pinned over its list (#225) and the list does not move: the
+    # user does not see it, with or without "clear" - status 12, not a pass.
+    if [ -n "$xy" ]; then printf '%s' "$xy"
+      case "$dir" in up|down) [ -n "$pc" ] && [ "$pc" -lt "$bhi" ] && [ "${xy##* }" -ge "$pc" ] && return 12;; esac
+      [ "$clear" = clear ] && return 9; return 0; fi
     if [ -n "$seen" ]; then printf '%s' "$seen"; return 5; fi
     return 6
   fi
@@ -5483,13 +5531,14 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
   HELD_TREE=""; HELD_TREE="$(ui)" || exit 1
   st=0; xy="$(find_el "$lbl" "$mode")" || st=$?; [ "$st" -eq 0 ] || { HELD_TREE=""; lookup_die "$st"; }
   [ -n "$xy" ] || [ -z "$had" ] || [ -z "$lsw" ] || lost_note "$had" "$lsw" "$dir" "$w" "$h" "${flen:-}" "${lnudge:-$dir}"
-  phi="$hi"
+  phi="$hi"; pc=""
   case "$dir" in up|down) [ -z "$xy" ] || { pc="$(band_cut "$lbl" "$mode" $xy "$h")"; [ -z "$pc" ] || [ "$pc" -ge "$bhi" ] || phi=$(( pc - m )); };; esac
   HELD_TREE=""
   if [ -n "$xy" ]; then
     printf '%s' "$xy"
     case "$dir" in up|down) c="${xy##* }";; *) c="${xy%% *}";; esac
     [ "$c" -lt "$phi" ] && [ "$c" -gt "$lo" ] && return 0
+    case "$dir" in up|down) [ -n "$pc" ] && [ "$pc" -lt "$bhi" ] && [ "$c" -ge "$pc" ] && return 12;; esac
     [ "$clear" = clear ] && return 4
     return 0
   fi
@@ -5816,7 +5865,7 @@ scroll_to_step(){ local lbl="${1:-}" dir="${2:-down}" clear="${3:-}" grow="${4:-
   # The same knob as waitFor: how long to wait, here at the end of the list.
   case "$grow" in ''|*[!0-9]*|0) die "$verb: timeout must be a whole number of seconds greater than zero, got '$grow'";; esac
   xy="$(scroll_to "$lbl" "$dir" "$clear" "$verb" "$grow" "$mode")" || st=$?
-  # Neither 4, 5 nor 9 says the direction: once the element is on the screen the
+  # Neither 4, 5, 9 nor 12 says the direction: once the element is on the screen the
   # swipes follow its position, not the direction the search came from.
   case "$st" in
     0) ;;
@@ -5824,6 +5873,7 @@ scroll_to_step(){ local lbl="${1:-}" dir="${2:-down}" clear="${3:-}" grow="${4:-
     5) die "$verb: $what came into view at $xy and the swipes took it out of view again - it is not on the screen now";;
     6|7|8) die "$verb: $(scroll_miss "$st" "$what" "$dir" "$grow")";;
     9) die "$verb: $what is at the end of the list and cannot be moved clear of the band edge - it is at $xy; content may be hidden under a fixed bar";;
+    12) die "$verb: $what is at $xy, under a bar pinned over its list, and the swipes did not bring it above the bar - the user does not see it there";;
     *) lookup_die "$st";;
   esac
   # Not reached today - every miss above has its own status - and kept so that a

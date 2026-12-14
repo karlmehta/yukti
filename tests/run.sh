@@ -4424,9 +4424,10 @@ verdict
 # ── a bar pinned over a list (#225) ─────────────────────────────────────────
 # The list of dlist (y 200 to 2200 on the fake 1080x2400 screen) in a frame,
 # and after it in the tree - drawn over it - a bar from y 1900 to the foot of
-# the list that holds a button "save" (1950 to 2150), as a form with a pinned
-# button draws it. The band of a search ends at 2306 on this screen, so a row
-# at 2100 is in the band unless the bar ends it.
+# the list that holds a button "save" (1950 to 2150) - a footer with its button
+# inside it (the flat footer the app draws, the button next to the box, is
+# pflat below). The band of a search ends at 2306 on this screen, so a row at
+# 2100 is in the band unless the bar ends it.
 # pframe <nodes> - the nodes inside a frame the size of the screen.
 pframe(){ printf '<node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example" content-desc="" scrollable="false" bounds="[0,0][1080,2400]">%s</node>' "$1"; }
 # pbar [bounds] [inner] - the bar, by default at [0,1900][1080,2200] with the
@@ -4589,6 +4590,207 @@ run_helper flow "$case_dir/flow.json"
 begin "pinned bar: with the helper's tree the search swipes too"
 status_is 0; gestures_are 1; has out.txt "a bar is pinned over the list from y 1900"
 verdict; helper_done
+
+# The footer the app draws (saved trees of a form, 1080x2400): the list runs to
+# the foot of the screen, the footer is an empty box from 2114 down, and the
+# button is the box's NEXT sibling, not inside it, and stops at 2284 - short of
+# the band's lower edge (2306). The toggle is at x 977, the box is the bar.
+# pn <id> <text> <class> <clickable> <scrollable> <bounds> [inner] - one node.
+pn(){ printf '<node index="0" text="%s" resource-id="%s" class="%s" package="com.example" content-desc="" checkable="false" checked="false" clickable="%s" scrollable="%s" bounds="%s">%s</node>' "$2" "${1:+com.example:id/$1}" "$3" "$4" "$5" "$6" "${7:-}"; }
+# pform <y> - the list with a toggle "target" centred at y.
+pform(){ pn list "" android.widget.ScrollView false true '[0,245][1080,2400]' "$(pn "" Name android.widget.TextView false false '[42,400][1038,460]')$(pn target "" android.widget.Switch true false "[916,$(( $1 - 35 ))][1038,$(( $1 + 35 ))]")"; }
+PBOX="$(pn "" "" android.view.ViewGroup false false '[0,2114][1080,2400]')"
+PSAVE="$(pn save "" android.widget.Button true false '[53,2169][1028,2284]' "$(pn save-label Save android.widget.TextView false false '[461,2200][688,2253]')")"
+pflat(){ pframe "$(pform "$1")$PBOX$PSAVE"; }
+
+dev_case pin-flat-search
+screen "$case_dir/adb/dump-1.xml" "$(pflat 2226)"
+screen "$case_dir/adb/dump-2.xml" "$(pflat 1300)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target" }' '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar, flat footer: scrollToId swipes a toggle under the footer above its box, and the tap goes to the toggle"
+status_is 0; count_is adb/log "input swipe" 1; has out.txt "· search 1 swipes"
+has out.txt "a bar is pinned over the list from y 2114 - the band ends there"
+has adb/log "input tap 977 1300"; lacks adb/log "input tap 977 2226"
+verdict
+
+# The swipe is drawn on the part of the list above the box (245 to 2114): from
+# 1553, not from a point of the list under the footer.
+dev_case pin-flat-swipe-line
+screen "$case_dir/adb/dump-1.xml" "$(pflat 2226)"
+screen "$case_dir/adb/dump-2.xml" "$(pflat 1300)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar, flat footer: the swipe starts above the footer's box"
+status_is 0; has adb/log "input swipe 540 1553 540 806 560"
+verdict
+
+dev_case pin-flat-tap
+screen "$case_dir/adb/dump-1.xml" "$(pflat 2226)"
+flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar, flat footer: tapId under the button fails as covered by the button, nothing tapped"
+status_is 1; has out.txt "'target' at 977,2226 is covered by save - not tapped"; lacks adb/log "input tap"
+verdict
+
+# Between the box's top (2114) and the button's (2169): the box is painted, the
+# bar starts at it. Nothing there has an id, so the box is named by its class.
+dev_case pin-flat-gap
+screen "$case_dir/adb/dump-1.xml" "$(pflat 2140)"
+flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar, flat footer: a point in the box above the button is covered as well"
+status_is 1; has out.txt "'target' at 977,2140 is covered by ViewGroup (no id) - not tapped"; lacks adb/log "input tap"
+verdict
+
+dev_case pin-flat-assert
+screen "$case_dir/adb/dump-1.xml" "$(pflat 2226)"
+flow_file "$case_dir/flow.json" '{ "do": "assertId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar, flat footer: assertId on the toggle under the footer does not pass"
+status_is 1; has out.txt "assert FAILED: 'target' at 977,2226 is covered by save - a bar pinned over its list"
+verdict
+
+dev_case pin-flat-assert-state
+screen "$case_dir/adb/dump-1.xml" "$(pflat 2226)"
+flow_file "$case_dir/flow.json" '{ "do": "assertId", "value": "target", "checked": false }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar, flat footer: assertId with a state on the toggle under the footer does not pass either"
+status_is 1; has out.txt "assert FAILED: 'target' at 977,2226 is covered by save - a bar pinned over its list"
+verdict
+
+dev_case pin-flat-above
+screen "$case_dir/adb/dump-1.xml" "$(pflat 2060)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target" }' '{ "do": "assertId", "value": "target" }' '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar, flat footer: a toggle above the box - 0 swipes, assertId passes, the tap goes"
+status_is 0; lacks adb/log "input swipe"; has out.txt "assert id: 'target' on screen at 977 2060"; has adb/log "input tap 977 2060"
+verdict
+
+# An empty box with nothing drawn inside it after it is a plain shape (a fade):
+# a header drawn after it, outside its frame, does not fill it.
+dev_case pin-flat-fade
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(pform 2226)$PBOX$(pn header Title android.widget.TextView false false '[0,0][1080,240]')")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target" }' '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar, flat footer: an empty box with nothing in its frame is no bar - 0 swipes, the tap goes"
+status_is 0; lacks adb/log "input swipe"; has adb/log "input tap 977 2226"; lacks out.txt "pinned"; lacks out.txt "covered"
+verdict
+
+dev_case pin-search-up
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 2100)")$(pbar)")"
+screen "$case_dir/adb/dump-2.xml" "$(pframe "$(idify "$(dlist B Target 1300)")$(pbar)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target", "direction": "up" }' '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: scrollToId up swipes an id under the bar above it as well"
+status_is 0; count_is adb/log "input swipe" 1; has out.txt "a bar is pinned over the list from y 1900"
+has adb/log "input tap 540 1300"
+verdict
+
+# A strip that scrolls sideways inside the page, and the next card of the page
+# drawn 10 px over its foot: the card scrolls with the page that holds both, it
+# is no bar over the strip. With edges clear the id in the middle of the band is
+# clear, as before.
+PSTRIP="$(pn page "" android.widget.ScrollView false true '[0,200][1080,2200]' "$(pn strip "" android.widget.HorizontalScrollView false true '[0,1000][1080,1300]' "$(pn target "Weigh in" android.widget.Button true false '[100,1100][400,1200]')")$(pn card "" android.view.ViewGroup false false '[0,1290][1080,2000]' "$(pn "" Next android.widget.TextView false false '[40,1400][1040,1500]')")")"
+dev_case pin-strip-clear
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$PSTRIP")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target", "edges": "clear" }' '{ "do": "tapId", "value": "target" }' '{ "do": "assertId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: a card of the page over the foot of a strip inside it is no bar - edges clear, 0 swipes, tapped, assertId passes"
+status_is 0; lacks adb/log "input swipe"; has adb/log "input tap 250 1150"; lacks out.txt "pinned"
+verdict
+
+# The end of the list: the list does not move and the id stays under the bar.
+dev_case pin-end-under
+for i in 1 2 3 4 5 6; do screen "$case_dir/adb/dump-$i.xml" "$(pframe "$(idify "$(dlist A Target 2100)")$(pbar)")"; done
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: at the end of the list the id stays under the bar - scrollToId fails and says so"
+status_is 1; has out.txt "scrollToId: id 'target' is at 540 2100, under a bar pinned over its list, and the swipes did not bring it above the bar"
+verdict
+
+dev_case pin-end-under-tap
+for i in 1 2 3 4 5 6; do screen "$case_dir/adb/dump-$i.xml" "$(pframe "$(dlist A Target 2100)$(pbar)")"; done
+flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "Target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: tapText that searches and ends under the bar fails as covered, nothing tapped"
+status_is 1; has out.txt "'Target' at 540,2100 is covered by save - not tapped"; lacks adb/log "input tap"
+verdict
+
+# assertId asks whether the element is seen: a row as wide as the list whose
+# centre is under a raised tab a fifth as wide is; a button narrower than the
+# tab, under it, is not.
+dev_case pin-assert-wide-tab
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 2100)")$PTABS")"
+flow_file "$case_dir/flow.json" '{ "do": "assertId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: assertId on a wide row whose centre is under a narrow raised tab passes"
+status_is 0; has out.txt "assert id: 'target' on screen at 540 2100"; lacks out.txt "covered"
+verdict
+
+dev_case pin-assert-small-tab
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(pn list "" android.widget.ScrollView false true '[0,200][1080,2200]' "$(pn target "" android.widget.Button true false '[460,2050][620,2150]')")$PTABS")"
+flow_file "$case_dir/flow.json" '{ "do": "assertId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: assertId on a button narrower than the raised tab over it does not pass"
+status_is 1; has out.txt "assert FAILED: 'target' at 540,2100 is covered by tab-mid - a bar pinned over its list"
+verdict
+
+dev_case pin-optional-under
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(dlist A Target 2100)$(pbar)")"
+flow_file "$case_dir/flow.json" '{ "do": "optionalTapText", "value": "Target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: optionalTapText under the bar is not tapped, says covered, and the flow goes on"
+status_is 0; has out.txt "optional 'Target' is covered by save - not tapped"; lacks adb/log "input tap"
+verdict
+
+dev_case pin-swipe-id-under
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 2100)")$(pbar)")"
+flow_file "$case_dir/flow.json" '{ "do": "swipeId", "value": "target", "direction": "left" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: swipeId on a row under the bar fails as covered, nothing swiped"
+status_is 1; has out.txt "'target' at 840,2100 is covered by save - not swiped"; lacks adb/log "input swipe"
+verdict
+
+dev_case pin-swipe-text-under
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(dlist A Target 2100)$(pbar)")"
+flow_file "$case_dir/flow.json" '{ "do": "swipeText", "value": "Target", "direction": "up" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: swipeText on a row under the bar fails as covered, nothing swiped"
+status_is 1; has out.txt "'Target' at 540,2130 is covered by save - not swiped"; lacks adb/log "input swipe"
+verdict
+
+dev_case pin-dismiss-under
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(dlist A "Not now" 2100)$(pbar)")"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "pinned bar: dismiss leaves a label under the bar alone, as covered"
+status_is 0; has out.txt "dismiss: 'Not now' is covered by save - not a pop-up, left alone"; lacks adb/log "input tap"
+verdict
+
+# The label of dismiss is the whole text (#230) in the hit test as well: the
+# bar's button "Later on", whose centre is the point, is not the label "Later".
+dev_case pin-dismiss-label
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(dlist A Later 2100)$(pbar '[0,1900][1080,2200]' "$(pn later-on "Later on" android.widget.Button true false '[40,2000][1040,2200]')")")"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "pinned bar: dismiss on 'Later' under a bar whose button says 'Later on' - covered, not tapped"
+status_is 0; has out.txt "dismiss: 'Later' is covered by later-on - not a pop-up, left alone"; lacks adb/log "input tap"
+verdict
+
+# The target is the node whose centre is the point: a button of the bar with the
+# same id, around the row, holds the point too, and is not taken for the row
+# the lookup chose (it keeps the element inside another's frame).
+dev_case pin-tap-id-twin
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 2100)")$(pbar '[0,1900][1080,2200]' "$(pn target Save android.widget.Button true false '[40,1950][1040,2150]')")")"
+flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: tapId on the row under a bar whose button has the same id - the row is the target, covered"
+status_is 1; has out.txt "'target' at 540,2100 is covered by target - not tapped"; lacks adb/log "input tap"
+verdict
+
 
 # ── an element at zero size, and a wait that may end without it (#111, #112) ─
 # The root node comes first: the engine takes the first bounds of a dump as the
