@@ -786,12 +786,13 @@ Mac.
 
 On Android a `scroll up` or `scroll down` step returns once the screen holds
 still (#233). `input swipe` lifts the finger while it still moves, and the page
-flings on after the swipe: the next swipe landed on a moving page, and a tap
-right after it stopped the fling instead of pressing. The step now reads the
-screen after the swipe until two reads in a row put every element in the same
-place, for 2 seconds at most; a screen still moving then (an animation, a
-carousel) is left with a warning and the flow goes on. A `wait` after such a
-`scroll` is no longer needed.
+runs on past the finger after the swipe: the next swipe landed on a moving page,
+and a tap right after it stopped the page instead of pressing. The step now
+reads the screen after the swipe until two reads in a row put every element in
+the same place. After 2 seconds - looked at between reads, and never before the
+second read - a screen still moving (an animation, a carousel) is left with a
+warning and the flow goes on. A `wait` after such a `scroll` should no longer be
+needed (written, not yet measured on a device).
 
 `scroll left` and `scroll right`, and every `scroll` on iOS, do not wait for the
 app to settle. An assertion written straight after one can read a moving
