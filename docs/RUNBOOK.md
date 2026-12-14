@@ -269,17 +269,35 @@ counts: top to bottom, then left to right, only what is on the screen and of
 real size - the element `tapId` with that index would tap. An index past the
 last element stops the step and says how many there were: `index 3 is out of
 range: 3 elements with id 'history-row-amount' (named by "in") on the screen`;
-`waitFor` keeps polling until the row is there. `"inAny": true` looks inside
+`waitFor` keeps polling until the row is there, and `assertNotText` fails: nothing
+is absent from a row that is not on the screen. `"inAny": true` looks inside
 every element with the id at once: the text checks and `tapText` find the match
-in any of them, and `assertNotText` passes when the text is in none of them.
-`assertCount` and `assertCountId` with `"inAny"` count inside each element on
-its own and pass when one of the counts holds - "a row with exactly two
-options", not two options in all the rows together; the line gives every count.
+in any of them, and when several rows hold it they take the first in the order
+of the screen, as index 0 would - `tapText` taps the top row, not the first row
+in the tree. `assertNotText` with `"inAny"` passes when the text is in none of
+the rows. `assertCount` and `assertCountId` with `"inAny"` count inside each
+element on its own and pass when the count holds in at least one row - "a row
+with exactly two options", not two options in all the rows together; the line
+gives every count. That is "at least one row" for every op: with rows of 3 and 1
+options, `{"do":"assertCountId","value":"opt","in":"row","inAny":true,"op":"atMost","count":2}`
+passes on the row of 1, and `"op":"exact","count":0` passes when one row has
+none. "No row has more than two" is not a count with `"inAny"`: check the rows
+one by one with `"inIndex"`.
+
+`"in"` names a container, so when two elements with the id lie one inside the
+other - a wrapper and a view in it with the same `testID` - both keys keep the
+one around: `"inIndex"` counts it once, `"inAny"` looks in all of it, and
+`"inIndex": 0` is the element plain `"in"` takes when that one is the top one.
+On Android a node one pixel past the edge of its row is still inside it (#226),
+on iOS a frame has to lie within the row exactly (#199), for these keys as for
+plain `"in"`.
+
 Both keys go on the steps that take `"in"`, and need it. They do not go
 together, and `"index"` does not go with `"inAny"`: it would not say whether it
 counts inside one row or across all of them - name the row with `"inIndex"`.
-Without either key `"in"` works as before. The iOS half is written from the code
-and run against the fake `idb` only.
+`"inAny": false` is the same as no key. Without either key `"in"` works as
+before. The iOS half is written from the code and run against the fake `idb`
+only.
 
 A link that is only a part of a longer text - "Terms of Use" in "By
 continuing you agree to the Terms of Use and the Privacy Policy." - is tapped
@@ -543,9 +561,9 @@ Twenty-three more ways a flow stops, the first four of them typos that used to p
 - a `"match"` key on a step that does not take one;
 - an `"in"` key on a step other than `assertText`, `assertNotText`, `waitFor`,
   `tapText`, `assertCount` and `assertCountId`, or one that is empty;
-- an `"inIndex"` or `"inAny"` without `"in"`, the two together, an `"inIndex"`
+- an `"inIndex"` or `"inAny"` without `"in"`, `"inIndex"` with `"inAny": true`, an `"inIndex"`
   that is not a whole number from 0, an `"inAny"` that is not true or false, and
-  `"index"` with `"inAny"`;
+  `"index"` with `"inAny": true`;
 - a `tapText` with both `"in"` and `"timeout"` - with `"in"` it does not scroll;
 - an `"index"` on a step that does not look one element up, or one that is not a
   whole number from 0; and an index past the last match, which names how many
