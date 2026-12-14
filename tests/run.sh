@@ -7191,6 +7191,22 @@ begin "assertCountId with in on iOS"
 status_is 0; has out.txt "assertCount id: 2 elements with id 'opt' in the element with id 'row' on the screen, exactly 2"
 verdict
 
+dev_case idx-zero
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$X_GRID")"
+flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "Nope", "index": 1 }'
+run_flow "$case_dir/flow.json"
+begin "index with no match at all: out of range with 0"
+status_is 1; no_atap; has out.txt "index 1 is out of range: 0 elements match 'Nope' on the screen"
+verdict
+
+dev_case idx-zero-wait
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$(xnode item "" 0 300 1080 300)")"
+flow_file "$case_dir/flow.json" '{ "do": "waitForId", "value": "item", "index": 0, "timeout": 1 }'
+run_flow "$case_dir/flow.json"
+begin "index with no match: waitForId still says the namesake is at zero size"
+status_is 1; has out.txt "'item' not on screen after 1s - at zero size [0,300][1080,300]"
+verdict
+
 # ── which of the elements with the "in" id: "inIndex" and "inAny" (#180) ─────
 # A list whose rows repeat the same ids, listed in the dump in an order that is
 # not the screen's: the middle row first. A line with the same words as a row
@@ -7301,6 +7317,96 @@ has out.txt "assertCount id: the element with id 'row' index 1 holds exactly 1 e
 has out.txt "assert FAILED: index 2 is out of range: 2 elements with id 'history-row-amount' (named by \"in\") on the screen"
 verdict
 
+# The element "in" names is a container: of two elements with the id, one
+# inside the other, "inIndex" and "inAny" keep the one around, as plain "in"
+# does when it comes first in the tree. "B" lies in the outer row only.
+N_ROW="$(xnode row "" 0 300 1080 500)$(xnode row "" 100 320 700 480)$(xnode "" A 150 350 650 450)$(xnode "" B 800 350 1040 450)"
+dev_case in-nested
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$N_ROW")"
+flow_file "$case_dir/flow.json" '{ "do": "assertText", "value": "B", "in": "row" }' \
+  '{ "do": "assertText", "value": "B", "in": "row", "inAny": true }' \
+  '{ "do": "assertText", "value": "B", "in": "row", "inIndex": 0 }' \
+  '{ "do": "assertCount", "value": "A", "in": "row", "inAny": true, "op": "exact", "count": 1 }' \
+  '{ "do": "assertText", "value": "A", "in": "row", "inIndex": 1 }'
+run_flow "$case_dir/flow.json"
+begin "in nested in the same id: inAny and inIndex keep the element around, as plain in does"
+status_is 1
+has out.txt "assert (exact) in 'row': 'B' on screen at 920 400"
+has out.txt "assert (exact) in any 'row': 'B' on screen at 920 400"
+has out.txt "assert (exact) in 'row' index 0: 'B' on screen at 920 400"
+has out.txt "assertCount (exact match): the element with id 'row' index 0 holds exactly 1 match of 'A' on the screen - counted 1, top to bottom"
+has out.txt "assert FAILED: index 1 is out of range: 1 element with id 'row' (named by \"in\") on the screen"
+verdict
+
+dev_case in-nested-not
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$N_ROW")"
+flow_file "$case_dir/flow.json" '{ "do": "assertNotText", "value": "B", "in": "row", "inAny": true }'
+run_flow "$case_dir/flow.json"
+begin "in nested in the same id: assertNotText with inAny sees the text in the element around"
+status_is 1; has out.txt "assertNot FAILED (exact match): 'B' IS in an element with id 'row', at 920 400"
+verdict
+
+ios_case ios-in-nested
+tree "$case_dir/idb/desc-1.json" "$IAPP" "$(ilabel row "" 0,300,402,100)" "$(ilabel row "" 10,310,200,80)" "$(ilabel "" A 20,320,150,40)" "$(ilabel "" B 250,320,100,40)"
+flow_file "$case_dir/flow.json" '{ "do": "assertText", "value": "B", "in": "row", "inAny": true }' \
+  '{ "do": "assertText", "value": "B", "in": "row", "inIndex": 0 }' \
+  '{ "do": "assertNotText", "value": "B", "in": "row", "inAny": true }'
+run_ios "$case_dir/flow.json"
+begin "in nested in the same id on iOS: the element around is kept"
+status_is 1
+has out.txt "assert (exact) in any 'row': 'B' on screen at 300 340"
+has out.txt "assert (exact) in 'row' index 0: 'B' on screen at 300 340"
+has out.txt "assertNot FAILED (exact match): 'B' IS in an element with id 'row', at 300 340"
+verdict
+
+# "inIndex" names the row and "index" the match inside it: "option 1 of row 2".
+dev_case in-index-with-index
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$(xnode row "" 0 300 1080 500)$(xnode opt Yes 100 350 500 450)$(xnode opt No 600 350 1000 450)$(xnode row "" 0 600 1080 800)$(xnode opt Yes 100 650 500 750)$(xnode opt No 600 650 1000 750)")"
+flow_file "$case_dir/flow.json" '{ "do": "assertText", "value": "Yes", "in": "row", "inIndex": 1, "index": 0 }' \
+  '{ "do": "tapText", "value": "No", "in": "row", "inIndex": 1, "index": 0 }' \
+  '{ "do": "assertText", "value": "Yes", "in": "row", "inIndex": 1, "index": 1 }'
+run_flow "$case_dir/flow.json"
+begin "inIndex with index: the index counts inside the row inIndex names"
+status_is 1
+has out.txt "assert (exact) in 'row' index 1: 'Yes' index 0 on screen at 300 700"
+atap_is "800 700"
+has out.txt "index 1 is out of range: 1 element matches 'Yes' in the element with id 'row' index 1"
+verdict
+
+dev_case in-index-out-of-range-not
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$H_SUM$H_ROWS")"
+flow_file "$case_dir/flow.json" '{ "do": "assertNotText", "value": "40 kg", "in": "history-row-amount", "inIndex": 5 }'
+run_flow "$case_dir/flow.json"
+begin "inIndex past the last row: assertNotText fails, nothing is absent from a row that is not there"
+status_is 1
+has out.txt "assertNot FAILED: index 5 is out of range: 3 elements with id 'history-row-amount' (named by \"in\") on the screen"
+verdict
+
+# The middle row comes first in the tree; "inAny" answers the top row.
+dev_case in-any-tap
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$H_SUM$H_ROWS")"
+flow_file "$case_dir/flow.json" '{ "do": "assertText", "value": "Edit", "in": "history-row", "inAny": true }' \
+  '{ "do": "tapText", "value": "Edit", "in": "history-row", "inAny": true }'
+run_flow "$case_dir/flow.json"
+begin "inAny: the first match in the order of the screen, not of the tree - tapText taps the top row"
+status_is 0
+has out.txt "assert (exact) in any 'history-row': 'Edit' on screen at 920 400"
+has out.txt "tap 'Edit' in any 'history-row'"; atap_is "920 400"
+verdict
+
+ios_case ios-in-any-tap
+tree "$case_dir/idb/desc-1.json" "$IAPP" "$(ilabel row "" 0,200,402,60)" "$(ilabel "" Edit 300,210,80,40)" "$(ilabel row "" 0,100,402,60)" "$(ilabel "" Edit 300,110,80,40)"
+flow_file "$case_dir/flow.json" '{ "do": "waitFor", "value": "Edit", "in": "row", "inAny": true, "timeout": 1 }' \
+  '{ "do": "tapText", "value": "Edit", "in": "row", "inAny": true }' \
+  '{ "do": "assertNotText", "value": "Edit", "in": "row", "inIndex": 2 }'
+run_ios "$case_dir/flow.json"
+begin "inAny and inIndex on iOS: waitFor and tapText take the top row, assertNotText past the last row fails"
+status_is 1
+has out.txt "waitFor (exact match) in any 'row': 'Edit' on screen at 340 130"
+has idb/log "ui tap --udid FAKE-UDID 340 130"
+has out.txt "assertNot FAILED: index 2 is out of range: 2 elements with id 'row' (named by \"in\") on the screen"
+verdict
+
 new_case in-which-no-in
 flow_file "$case_dir/flow.json" '{ "do": "assertText", "value": "20 kg", "inIndex": 1 }'
 expect "check: inIndex without in is refused" 1 \
@@ -7335,21 +7441,9 @@ new_case in-any-false
 flow_file "$case_dir/flow.json" '{ "do": "assertText", "value": "20 kg", "in": "row", "inAny": false, "index": 1 }'
 expect "check: inAny false is plain in, and goes with an index" 0 "" check "$case_dir/flow.json"
 
-dev_case idx-zero
-screen "$case_dir/adb/dump-1.xml" "$(sroot "$X_GRID")"
-flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "Nope", "index": 1 }'
-run_flow "$case_dir/flow.json"
-begin "index with no match at all: out of range with 0"
-status_is 1; no_atap; has out.txt "index 1 is out of range: 0 elements match 'Nope' on the screen"
-verdict
-
-dev_case idx-zero-wait
-screen "$case_dir/adb/dump-1.xml" "$(sroot "$(xnode item "" 0 300 1080 300)")"
-flow_file "$case_dir/flow.json" '{ "do": "waitForId", "value": "item", "index": 0, "timeout": 1 }'
-run_flow "$case_dir/flow.json"
-begin "index with no match: waitForId still says the namesake is at zero size"
-status_is 1; has out.txt "'item' not on screen after 1s - at zero size [0,300][1080,300]"
-verdict
+new_case in-any-false-index
+flow_file "$case_dir/flow.json" '{ "do": "assertText", "value": "20 kg", "in": "row", "inAny": false, "inIndex": 1 }'
+expect "check: inAny false is no key, and goes with inIndex" 0 "" check "$case_dir/flow.json"
 
 # ── "index" with "in" on tapText and with "at" on tapId ──────────────────────
 # tapText "in" (#146) and tapId "at" (#129) landed next to the index: the index
