@@ -901,8 +901,8 @@ for m in re.finditer(r"<node\b[^>]*>", xml):
         # dismiss (#230): the whole text or description, any case - the way an
         # interstitial button reads. Not a part of a longer text, not an id.
         if not (q and q in (text,desc)): continue
+        if editable: continue   # a field that holds the label is no button
         score=4
-        if editable: score+=3
         if clickable: score+=1
         if focusable: score+=1
     else:
@@ -2387,10 +2387,11 @@ for e in els:
         emit(e,xy); sys.exit(0)
     # dismiss (#230): the whole label, any case - not a part of a longer text.
     if mode=="label":
-        if not (q and q in (label,value,title)): continue
+        if not (q and q in (label,value,title)) or editable: continue
     elif not (q and (q in ident or q in label or q in value or q in title)): continue
     score=0
-    if q==ident: score+=6
+    if mode=="label": pass   # an id earns nothing here (#230)
+    elif q==ident: score+=6
     elif q in ident: score+=5
     if q in (label,value,title): score+=4
     elif q in label or q in value or q in title: score+=2
@@ -2699,6 +2700,8 @@ tap_text_optional(){ local xy st=0 v idx="${2:-}"; xy="$(find_el "$1" text exact
 # only SAFE interstitial labels — never Cancel/Close/OK (those navigate/confirm)
 # A label is the WHOLE text or description of an element, in any case (#230): a
 # word inside a longer text ("... later ...") is no button. find_el mode "label".
+# So "Maybe Later" and "Skip for now" are labels of their own, no longer covered
+# by "Later" and "Skip". A button whose id "dismissIds" lists is found by that id.
 DISMISS_LABELS=("Not Now" "Not now" "Maybe Later" "Later" "Skip for now" "Skip" "No thanks" "No Thanks" "Got it")
 # Whose button a label is (#227). A label says nothing about it: a card on the
 # screen had a footer button "Skip" of its own, dismiss took it for a pop-up and
@@ -2822,7 +2825,7 @@ dismiss_other(){ local i=0 st xy v; DISMISS_XY=""
     [ -n "$xy" ] || return 0
     i=$((i + 1))
     [ "$xy" != "$2" ] || continue
-    v="$(ihit "$1" text $xy "" "$((i - 1))")"
+    v="$(ihit "$1" label $xy "" "$((i - 1))")"
     case "$v" in covered*) continue;; esac
     dismiss_mine "$1" $xy || continue
     DISMISS_XY="$xy"; return 0
@@ -2833,8 +2836,16 @@ dismiss_other(){ local i=0 st xy v; DISMISS_XY=""
 # up dismiss taps nothing and says so; the step that follows meets the screen as
 # it is. Android reports the keyboard's state and not its frame, so this is the
 # whole screen, not the part under the keyboard, on both platforms alike.
-dismiss(){ local L xy st hit v round=0
+dismiss(){ local L xy st hit v round=0 I LISTED=()
   dismiss_ids
+  # The ids the app named (#227): found by id, as before #230, whatever the
+  # label of the element says ("Skip tour" on a button that carries "Skip").
+  if [ -n "$YUKTI_DISMISS_IDS" ]; then
+    while IFS= read -r I; do [ -z "$I" ] || LISTED+=("$I"); done <<EOF_LISTED
+$("$PY" -c 'import json,sys
+for i in json.loads(sys.argv[1]): print(i)' "$YUKTI_DISMISS_IDS")
+EOF_LISTED
+  fi
   while :; do
     HELD_TREE=""
     # ui() says why itself and leaves non-zero from the substitution; the step
@@ -2848,7 +2859,7 @@ dismiss(){ local L xy st hit v round=0
       # A covered match is a button under something else (a card's own Skip
       # behind the tab bar), not an interstitial on top: leave it (see ihit).
       if [ -n "$xy" ]; then
-        v="$(ihit "$L" text $xy)"
+        v="$(ihit "$L" label $xy)"
         case "$v" in
           ok) ;;
           covered*) warn "dismiss: '$L' is covered by ${v#covered } - not a pop-up, left alone"; xy=""; continue;;
@@ -2861,6 +2872,20 @@ dismiss(){ local L xy st hit v round=0
         hit="$L"; break
       fi
     done
+    if [ -z "$hit" ] && [ "${#LISTED[@]}" -gt 0 ]; then
+      for L in "${LISTED[@]}"; do
+        st=0; xy="$(find_el "$L" id exact centre)" || st=$?
+        [ "$st" -eq 0 ] || { HELD_TREE=""; lookup_die "$st"; }
+        [ -n "$xy" ] || continue
+        v="$(ihit "$L" id $xy)"
+        case "$v" in
+          ok) ;;
+          covered*) warn "dismiss: '$L' is covered by ${v#covered } - not a pop-up, left alone"; xy=""; continue;;
+          *) warn "dismiss: could not read what is under '$L' at ${xy/ /,} - tapping as before";;
+        esac
+        hit="$L"; break
+      done
+    fi
     [ -n "$hit" ] || { HELD_TREE=""; return 0; }
     # Asked of the tree in hand on iOS, of the input method on Android.
     st=0; kb_shown || st=$?

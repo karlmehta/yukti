@@ -784,7 +784,12 @@ framework's ids (`android:id/button2`), not the app's, and on iOS no identifier.
 Android the smallest clickable node there (the button around its text), on iOS
 the smallest control. On Android "the app's" is the package of
 `$YUKTI_VARIANT`, so a run with the key names its variant, or the step stops and
-says so. Without the key `dismiss` taps by the label as it always did.
+says so. Without the key `dismiss` taps by the label, whole, as above.
+
+An element whose id is on the list is still found by that id, whatever its label
+says: a button "Skip tour" that carries a listed id is dismissed, though the
+label "Skip" is not all of its text. The nine labels are looked for first, as
+whole labels; the listed ids after them.
 
 While a keyboard is up, `dismiss` taps nothing and says so, with or without the
 key. The keyboard draws in a window of its own, outside the tree the labels are
