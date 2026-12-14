@@ -1974,6 +1974,17 @@ begin "dismiss on iOS: an element \"Got it!\" is tapped; longer texts with the w
 status_is 0; taps_are 1; has out.txt "dismissed 'Got it'"
 verdict
 
+ios_case ios-dismiss-mark-own-button-and-popup
+printf '{ "dismissIds": ["zzz"] }\n' > "$case_dir/cfg.json"
+tree "$case_dir/idb/desc-1.json" "$IWIN" '{"type":"Button","role_description":"button","AXUniqueId":"card-ok","AXLabel":"Got it","frame":{"x":286,"y":500,"width":80,"height":40}}' '{"type":"Button","role_description":"button","AXLabel":"Got it!","frame":{"x":100,"y":300,"width":200,"height":100}}'
+tree "$case_dir/idb/desc-2.json" "$IWIN" '{"type":"Button","role_description":"button","AXUniqueId":"card-ok","AXLabel":"Got it","frame":{"x":286,"y":500,"width":80,"height":40}}'
+ipoint "" 0 0 10 10 Button '' "Got it"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_ios "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "dismiss on iOS: the app's own button \"Got it\" is left alone, the pop-up \"Got it!\" is tapped"
+status_is 0; taps_are 1; has idb/log "ui tap --udid FAKE-UDID 200 350"
+verdict
+
 ios_case ios-dismiss-unknown
 tree "$case_dir/idb/desc-1.json" "$(iskip)"
 flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
@@ -2162,6 +2173,31 @@ flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
 run_dismiss
 begin "dismiss: the word with a full stop at the end of a longer phrase is not a label"
 status_is 0; dtaps_are ""; lacks out.txt "dismissed"
+verdict
+
+D_CARD_OK="$(dnode com.example card-ok "" true 700,1100,1000,1200)$(dnode com.example "" "Got it" false 760,1120,940,1180)"
+# The app's own "Got it" and a pop-up "Got it!" with no id (#230): the pop-up is
+# tapped on Android and on iOS alike.
+dev_case dismiss-mark-own-button-and-popup
+dcfg '["zzz"]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$D_CARD_OK" "$(dnode com.example "" "" true 100,1500,400,1600)$(dnode com.example "" "Got it!" false 160,1520,340,1580)"
+screen "$case_dir/adb/dump-2.xml" "$D_ROOT" "$D_CARD_OK"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: the app's own button \"Got it\" is left alone, the pop-up \"Got it!\" is tapped"
+status_is 0; dtaps_are "250 1550|"
+verdict
+
+# A text "Got it!" with no clickable node around it: whose button it is is told
+# by the same rule, so the step does not say it could not tell.
+dev_case dismiss-mark-text-owner
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$(dnode com.example "" "Got it!" false 100,1700,500,1800)"
+screen "$case_dir/adb/dump-2.xml" "$D_ROOT"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: a text \"Got it!\" is tapped without the warning that it could not tell whose button it is"
+status_is 0; dtaps_are "300 1750|"; lacks out.txt "could not tell whose button"
 verdict
 
 dev_case dismiss-key-no-variant

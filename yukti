@@ -2397,7 +2397,7 @@ for e in els:
     if mode=="label": pass   # an id earns nothing here (#230)
     elif q==ident: score+=6
     elif q in ident: score+=5
-    if q in (label,value,title): score+=4
+    if mode=="label" or q in (label,value,title): score+=4   # label: all equal, as on Android
     elif q in label or q in value or q in title: score+=2
     if editable: score+=3
     if control: score+=1
@@ -2733,6 +2733,9 @@ try: ids=json.loads(os.environ.get("YUKTI_DISMISS_IDS") or "[]")
 except ValueError: ids=[]
 n=lambda s: " ".join(str(s or "").split()).lower()
 raw=sys.stdin.read()
+# the same rule as the lookup: a closing "!", "." or "..." is no part of a label
+lt=lambda v: v.rstrip(" !.\u2026")
+label=lt(label)
 best=None; own=None
 if plat=="android":
     for m in re.finditer(r"<node\b[^>]*>",raw):
@@ -2746,7 +2749,7 @@ if plat=="android":
         if not (x2>x1 and y2>y1 and x1<=x<=x2 and y1<=y<=y2): continue
         area=(x2-x1)*(y2-y1); who=(area,a("package"),a("resource-id"))
         if a("clickable")=="true" and (best is None or area<best[0]): best=who
-        if label in (n(a("text")),n(a("content-desc"))) and (own is None or area<own[0]): own=who
+        if label and label in (lt(n(a("text"))),lt(n(a("content-desc")))) and (own is None or area<own[0]): own=who
 else:
     try: els=json.loads(raw)
     except ValueError: els=None
@@ -2760,7 +2763,7 @@ else:
         tr=e.get("traits"); tr=tr if isinstance(tr,list) else []
         who=(fw*fh,app,str(e.get("AXUniqueId") or e.get("identifier") or ""))
         if (n(e.get("type"))=="button" or "button" in [n(v) for v in tr]) and (best is None or who[0]<best[0]): best=who
-        if label in (n(e.get("AXLabel")),n(e.get("AXValue"))) and (own is None or who[0]<own[0]): own=who
+        if label and label in (lt(n(e.get("AXLabel"))),lt(n(e.get("AXValue")))) and (own is None or who[0]<own[0]): own=who
 hit=best or own
 if hit is None: print("unknown"); sys.exit(0)
 _,pkg,rid=hit
@@ -2842,8 +2845,10 @@ dismiss_other(){ local i=0 st xy v; DISMISS_XY=""
 # whole screen, not the part under the keyboard, on both platforms alike.
 dismiss(){ local L xy st hit v round=0 I LISTED=()
   dismiss_ids
-  # The ids the app named (#227): found by id, as before #230, whatever the
-  # label of the element says ("Skip tour" on a button that carries "Skip").
+  # The ids the app named (#227): found by id, whatever the label of the element
+  # says ("Skip tour" on a button that carries "Skip"). Before #230 a listed id
+  # was tapped only when the label's word had found the element first; now every
+  # listed id on the screen is tapped, so the list names buttons to tap.
   if [ -n "$YUKTI_DISMISS_IDS" ]; then
     while IFS= read -r I; do [ -z "$I" ] || LISTED+=("$I"); done <<EOF_LISTED
 $("$PY" -c 'import json,sys
