@@ -1965,6 +1965,15 @@ begin "dismiss on iOS: with the app's own button named by the word in its id, th
 status_is 0; has out.txt "the app's own button card-skip"; has out.txt "dismissed 'Skip'"
 verdict
 
+ios_case ios-dismiss-label-closing-mark
+tree "$case_dir/idb/desc-1.json" "$IWIN" "$(iword 'We will remind you later about the rest' 600)" "$(iword 'Maybe we should do it later.' 700)" "$(iword 'Got it!' 800)"
+tree "$case_dir/idb/desc-2.json" "$IWIN" "$(iword 'We will remind you later about the rest' 600)" "$(iword 'Maybe we should do it later.' 700)"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_ios "$case_dir/flow.json"
+begin "dismiss on iOS: an element \"Got it!\" is tapped; longer texts with the word, one ending in a full stop, are not"
+status_is 0; taps_are 1; has out.txt "dismissed 'Got it'"
+verdict
+
 ios_case ios-dismiss-unknown
 tree "$case_dir/idb/desc-1.json" "$(iskip)"
 flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
@@ -2133,6 +2142,26 @@ flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
 run_dismiss
 begin "dismiss: the button wins over a field that holds the label"
 status_is 0; dtaps_are "300 1750|"
+verdict
+
+# A closing "!" is no part of the label: a button "Got it!" is "Got it" (#230).
+dev_case dismiss-label-closing-mark
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$D_LONG" "$(dnode com.example "" "Got it!" true 100,1700,500,1800)"
+screen "$case_dir/adb/dump-2.xml" "$D_ROOT" "$D_LONG"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: a button \"Got it!\" is tapped; a longer text with the word is not"
+status_is 0; dtaps_are "300 1750|"; has out.txt "dismissed 'Got it'"
+verdict
+
+dev_case dismiss-label-in-phrase-with-mark
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$(dnode com.example "" "Maybe we should do it later." false 42,900,1038,1000)"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: the word with a full stop at the end of a longer phrase is not a label"
+status_is 0; dtaps_are ""; lacks out.txt "dismissed"
 verdict
 
 dev_case dismiss-key-no-variant

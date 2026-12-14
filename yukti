@@ -900,7 +900,9 @@ for m in re.finditer(r"<node\b[^>]*>", xml):
     elif mode=="label":
         # dismiss (#230): the whole text or description, any case - the way an
         # interstitial button reads. Not a part of a longer text, not an id.
-        if not (q and q in (text,desc)): continue
+        # A closing "!", "." or "..." is no part of the label ("Got it!").
+        lt=lambda v: v.rstrip(" !.\u2026")
+        if not (q and lt(q) and lt(q) in (lt(text),lt(desc))): continue
         if editable: continue   # a field that holds the label is no button
         score=4
         if clickable: score+=1
@@ -2387,7 +2389,9 @@ for e in els:
         emit(e,xy); sys.exit(0)
     # dismiss (#230): the whole label, any case - not a part of a longer text.
     if mode=="label":
-        if not (q and q in (label,value,title)) or editable: continue
+        # A closing "!", "." or "..." is no part of the label ("Got it!").
+        lt=lambda v: v.rstrip(" !.\u2026")
+        if not (q and lt(q) and lt(q) in (lt(label),lt(value),lt(title))) or editable: continue
     elif not (q and (q in ident or q in label or q in value or q in title)): continue
     score=0
     if mode=="label": pass   # an id earns nothing here (#230)
