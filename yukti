@@ -827,9 +827,12 @@ def pick(cands):
 # other, the one around is kept - the opposite of pick, which keeps the control
 # inside its frame. Two with the same box are one. "inIndex" 0 is then the
 # element plain "in" takes whenever that is the top one, and "inAny" looks
-# everywhere an element with the id covers.
+# everywhere an element with the id covers. "Inside" here is the one of the
+# candidates, with the pixel of #226; two boxes each within the other by that
+# pixel are one element, the first in the tree.
 if which and ins:
-    outer=[b for i,b in enumerate(ins) if b not in ins[:i] and not any(inside(b,o) for o in ins)]
+    outer=[b for i,b in enumerate(ins) if b not in ins[:i] and
+           not any(j!=i and o!=b and within(b,o) and (j<i or not within(o,b)) for j,o in enumerate(ins))]
     sboxes=[c[1] for c in pick([(10,b) for b in outer])]
     if which!="any":
         if int(which)>=len(sboxes): print(len(sboxes)); sys.exit(4)

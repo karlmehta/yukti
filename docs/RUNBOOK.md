@@ -266,15 +266,18 @@ same ids it reads the first row only. Two keys say which row (#180):
 
 `"inIndex": N` is the N-th element with the id, counted from 0 as `"index"`
 counts: top to bottom, then left to right, only what is on the screen and of
-real size - the element `tapId` with that index would tap. An index past the
+real size - the element `tapId` with that index would tap, as long as no two
+elements with the id lie one inside the other: of such a pair `tapId` takes the
+one inside, `"inIndex"` the one around (below). An index past the
 last element stops the step and says how many there were: `index 3 is out of
 range: 3 elements with id 'history-row-amount' (named by "in") on the screen`;
 `waitFor` keeps polling until the row is there, and `assertNotText` fails: nothing
 is absent from a row that is not on the screen. `"inAny": true` looks inside
 every element with the id at once: the text checks and `tapText` find the match
 in any of them, and when several rows hold it they take the first in the order
-of the screen, as index 0 would - `tapText` taps the top row, not the first row
-in the tree. `assertNotText` with `"inAny"` passes when the text is in none of
+of the screen, as index 0 would: the first of the matches that rank best, so for
+`tapText` a button comes before a caption that only contains the words, as with
+`"index"` (#46) - `tapText` taps the top row, not the first row in the tree. `assertNotText` with `"inAny"` passes when the text is in none of
 the rows. `assertCount` and `assertCountId` with `"inAny"` count inside each
 element on its own and pass when the count holds in at least one row - "a row
 with exactly two options", not two options in all the rows together; the line

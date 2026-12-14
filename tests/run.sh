@@ -7359,6 +7359,19 @@ has out.txt "assert (exact) in 'row' index 0: 'B' on screen at 300 340"
 has out.txt "assertNot FAILED (exact match): 'B' IS in an element with id 'row', at 300 340"
 verdict
 
+# On Android the inner row may end a pixel past the one around it (#226): still
+# one element with the id, as it is one row to the candidates inside it.
+dev_case in-nested-pixel
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$(xnode row "" 0 300 1080 500)$(xnode row "" 100 320 700 501)$(xnode "" A 150 350 650 450)")"
+flow_file "$case_dir/flow.json" '{ "do": "assertCount", "value": "A", "in": "row", "inAny": true, "op": "exact", "count": 1 }' \
+  '{ "do": "assertText", "value": "A", "in": "row", "inIndex": 1 }'
+run_flow "$case_dir/flow.json"
+begin "in nested in the same id, the inner one a pixel past the one around: one element"
+status_is 1
+has out.txt "counted 1, top to bottom"
+has out.txt "index 1 is out of range: 1 element with id 'row' (named by \"in\") on the screen"
+verdict
+
 # "inIndex" names the row and "index" the match inside it: "option 1 of row 2".
 dev_case in-index-with-index
 screen "$case_dir/adb/dump-1.xml" "$(sroot "$(xnode row "" 0 300 1080 500)$(xnode opt Yes 100 350 500 450)$(xnode opt No 600 350 1000 450)$(xnode row "" 0 600 1080 800)$(xnode opt Yes 100 650 500 750)$(xnode opt No 600 650 1000 750)")"
