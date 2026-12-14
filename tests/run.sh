@@ -1910,6 +1910,81 @@ begin "dismiss on iOS: a dismiss label under a tab button is not a pop-up - left
 status_is 0; taps_are 0; has out.txt "dismiss: 'Skip' is covered by tab-progress - not a pop-up, left alone"
 verdict
 
+# #230 on iOS: the label inside a longer text is no button; the whole label is.
+IWIN='{"type":"Application","role_description":"application","AXLabel":"App","frame":{"x":0,"y":0,"width":402,"height":874}}'
+iword(){ printf '{"type":"StaticText","role_description":"text","AXUniqueId":"","AXLabel":"%s","frame":{"x":42,"y":%s,"width":300,"height":60}}' "$1" "$2"; }
+ios_case ios-dismiss-word-in-text
+tree "$case_dir/idb/desc-1.json" "$IWIN" "$(iword 'We will remind you later about the rest' 600)"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_ios "$case_dir/flow.json"
+begin "dismiss on iOS: a label inside a longer text is not an interstitial - nothing is tapped"
+status_is 0; taps_are 0; lacks out.txt "dismissed"
+verdict
+
+ios_case ios-dismiss-whole-label
+tree "$case_dir/idb/desc-1.json" "$IWIN" "$(iword 'We will remind you later about the rest' 600)" "$(iword LATER 800)"
+tree "$case_dir/idb/desc-2.json" "$IWIN" "$(iword 'We will remind you later about the rest' 600)"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_ios "$case_dir/flow.json"
+begin "dismiss on iOS: an element that is the whole label, in another case, is tapped"
+status_is 0; taps_are 1; has out.txt "dismissed 'Later'"
+verdict
+
+# An id is no label (#230): a button with the id "skip" and no text is left alone.
+ios_case ios-dismiss-id-is-no-label
+tree "$case_dir/idb/desc-1.json" "$IWIN" '{"type":"Button","role_description":"button","AXUniqueId":"skip","AXLabel":"Do not log","frame":{"x":100,"y":300,"width":200,"height":100}}'
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_ios "$case_dir/flow.json"
+begin "dismiss on iOS: an element with the label only in its id is not tapped"
+status_is 0; taps_are 0; lacks out.txt "dismissed"
+verdict
+
+# The app's pop-up whose id dismissIds lists is found by that id, though its
+# label ("Skip tour") is longer than the dismiss label.
+ios_case ios-dismiss-listed-id-long-label
+printf '{ "dismissIds": ["tour-skip"] }\n' > "$case_dir/cfg.json"
+tree "$case_dir/idb/desc-1.json" "$IWIN" '{"type":"Button","role_description":"button","AXUniqueId":"tour-skip","AXLabel":"Skip tour","frame":{"x":100,"y":300,"width":200,"height":100}}'
+tree "$case_dir/idb/desc-2.json" "$IWIN"
+ipoint tour-skip 100 300 200 100 Button
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_ios "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "dismiss on iOS: a button whose id dismissIds lists is tapped by that id, with a longer label"
+status_is 0; taps_are 1; has out.txt "dismissed 'tour-skip'"
+verdict
+
+# The app's own button has the word in its id, the listed pop-up does not: the
+# pop-up is still found (an id earns no points in the label ranking).
+ios_case ios-dismiss-own-button-id-word
+printf '{ "dismissIds": ["tour-close"] }\n' > "$case_dir/cfg.json"
+tree "$case_dir/idb/desc-1.json" "$IWIN" '{"type":"Button","role_description":"button","AXUniqueId":"card-skip","AXLabel":"Skip","frame":{"x":100,"y":300,"width":200,"height":100}}' '{"type":"Button","role_description":"button","AXUniqueId":"tour-close","AXLabel":"Skip","frame":{"x":100,"y":600,"width":200,"height":100}}'
+tree "$case_dir/idb/desc-2.json" "$IWIN"
+ipoint card-skip 100 300 200 100 Button
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_ios "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "dismiss on iOS: with the app's own button named by the word in its id, the listed pop-up is tapped"
+status_is 0; has out.txt "the app's own button card-skip"; has out.txt "dismissed 'Skip'"
+verdict
+
+ios_case ios-dismiss-label-closing-mark
+tree "$case_dir/idb/desc-1.json" "$IWIN" "$(iword 'We will remind you later about the rest' 600)" "$(iword 'Maybe we should do it later.' 700)" "$(iword 'Got it!' 800)"
+tree "$case_dir/idb/desc-2.json" "$IWIN" "$(iword 'We will remind you later about the rest' 600)" "$(iword 'Maybe we should do it later.' 700)"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_ios "$case_dir/flow.json"
+begin "dismiss on iOS: an element \"Got it!\" is tapped; longer texts with the word, one ending in a full stop, are not"
+status_is 0; taps_are 1; has out.txt "dismissed 'Got it'"
+verdict
+
+ios_case ios-dismiss-mark-own-button-and-popup
+printf '{ "dismissIds": ["zzz"] }\n' > "$case_dir/cfg.json"
+tree "$case_dir/idb/desc-1.json" "$IWIN" '{"type":"Button","role_description":"button","AXUniqueId":"card-ok","AXLabel":"Got it","frame":{"x":286,"y":500,"width":80,"height":40}}' '{"type":"Button","role_description":"button","AXLabel":"Got it!","frame":{"x":100,"y":300,"width":200,"height":100}}'
+tree "$case_dir/idb/desc-2.json" "$IWIN" '{"type":"Button","role_description":"button","AXUniqueId":"card-ok","AXLabel":"Got it","frame":{"x":286,"y":500,"width":80,"height":40}}'
+ipoint "" 0 0 10 10 Button '' "Got it"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_ios "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "dismiss on iOS: the app's own button \"Got it\" is left alone, the pop-up \"Got it!\" is tapped"
+status_is 0; taps_are 1; has idb/log "ui tap --udid FAKE-UDID 200 350"
+verdict
+
 ios_case ios-dismiss-unknown
 tree "$case_dir/idb/desc-1.json" "$(iskip)"
 flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
@@ -2013,6 +2088,116 @@ flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
 run_dismiss
 begin "dismiss: a native dialog of the app (android:id/ buttons) is tapped as before"
 status_is 0; dtaps_are "300 1750|"; lacks out.txt "left alone"
+verdict
+
+# The whole label (#230): a card's subtitle with the word "later" in it is no
+# button. dismiss found it as "Later" and tapped its centre six times.
+D_LONG="$(dnode com.example "" "We will remind you later about the rest of the steps" false 42,1110,1038,1269)"
+dev_case dismiss-word-in-text
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$D_LONG"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: a label inside a longer text is not an interstitial - nothing is tapped"
+status_is 0; fake_used; dtaps_are ""; lacks out.txt "dismissed"
+verdict
+
+dev_case dismiss-whole-label
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$D_LONG" "$(dnode com.example "" Later true 100,1700,500,1800)"
+screen "$case_dir/adb/dump-2.xml" "$D_ROOT" "$D_LONG"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: a button that is the whole label is tapped, the longer text beside it is not"
+status_is 0; dtaps_are "300 1750|"; has out.txt "dismissed 'Later'"
+verdict
+
+dev_case dismiss-whole-label-other-case
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$(dnode com.example "" LATER true 100,1700,500,1800)"
+screen "$case_dir/adb/dump-2.xml" "$D_ROOT"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: a button with the label in another case is tapped, as before"
+status_is 0; dtaps_are "300 1750|"; has out.txt "dismissed 'Later'"
+verdict
+
+# An id is no label (#230): another app's button with the id "skip_button" and
+# no text is not tapped.
+dev_case dismiss-id-is-no-label
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$(dnode com.google.android.gms skip_button "" true 100,1700,500,1800)"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: a button that has the label only in its id is not tapped"
+status_is 0; fake_used; dtaps_are ""; lacks out.txt "dismissed"
+verdict
+
+# A listed id is found by the id, though the label is longer ("Skip tour").
+dev_case dismiss-listed-id-long-label
+dcfg '["tour-skip"]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$(dnode com.example tour-skip "" true 100,1500,400,1600 | sed 's/content-desc=""/content-desc="Skip tour"/')"
+screen "$case_dir/adb/dump-2.xml" "$D_ROOT"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: a button whose id dismissIds lists is tapped by that id, with a longer label"
+status_is 0; dtaps_are "250 1550|"; has out.txt "dismissed 'tour-skip'"
+verdict
+
+# A field with the label typed in it does not win over the button.
+dev_case dismiss-field-with-label
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$(node EditText query Later)" "$(dnode com.example "" Later true 100,1700,500,1800)"
+screen "$case_dir/adb/dump-2.xml" "$D_ROOT"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: the button wins over a field that holds the label"
+status_is 0; dtaps_are "300 1750|"
+verdict
+
+# A closing "!" is no part of the label: a button "Got it!" is "Got it" (#230).
+dev_case dismiss-label-closing-mark
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$D_LONG" "$(dnode com.example "" "Got it!" true 100,1700,500,1800)"
+screen "$case_dir/adb/dump-2.xml" "$D_ROOT" "$D_LONG"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: a button \"Got it!\" is tapped; a longer text with the word is not"
+status_is 0; dtaps_are "300 1750|"; has out.txt "dismissed 'Got it'"
+verdict
+
+dev_case dismiss-label-in-phrase-with-mark
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$(dnode com.example "" "Maybe we should do it later." false 42,900,1038,1000)"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: the word with a full stop at the end of a longer phrase is not a label"
+status_is 0; dtaps_are ""; lacks out.txt "dismissed"
+verdict
+
+D_CARD_OK="$(dnode com.example card-ok "" true 700,1100,1000,1200)$(dnode com.example "" "Got it" false 760,1120,940,1180)"
+# The app's own "Got it" and a pop-up "Got it!" with no id (#230): the pop-up is
+# tapped on Android and on iOS alike.
+dev_case dismiss-mark-own-button-and-popup
+dcfg '["zzz"]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$D_CARD_OK" "$(dnode com.example "" "" true 100,1500,400,1600)$(dnode com.example "" "Got it!" false 160,1520,340,1580)"
+screen "$case_dir/adb/dump-2.xml" "$D_ROOT" "$D_CARD_OK"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: the app's own button \"Got it\" is left alone, the pop-up \"Got it!\" is tapped"
+status_is 0; dtaps_are "250 1550|"
+verdict
+
+# A text "Got it!" with no clickable node around it: whose button it is is told
+# by the same rule, so the step does not say it could not tell.
+dev_case dismiss-mark-text-owner
+dcfg '[]'
+screen "$case_dir/adb/dump-1.xml" "$D_ROOT" "$(dnode com.example "" "Got it!" false 100,1700,500,1800)"
+screen "$case_dir/adb/dump-2.xml" "$D_ROOT"
+flow_file "$case_dir/flow.json" '{ "do": "dismiss" }'
+run_dismiss
+begin "dismiss: a text \"Got it!\" is tapped without the warning that it could not tell whose button it is"
+status_is 0; dtaps_are "300 1750|"; lacks out.txt "could not tell whose button"
 verdict
 
 dev_case dismiss-key-no-variant

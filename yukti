@@ -897,6 +897,16 @@ for m in re.finditer(r"<node\b[^>]*>", xml):
         else:
             if not (q_raw and q_raw in (text_raw, desc_raw)): continue
         score=10
+    elif mode=="label":
+        # dismiss (#230): the whole text or description, any case - the way an
+        # interstitial button reads. Not a part of a longer text, not an id.
+        # A closing "!", "." or "..." is no part of the label ("Got it!").
+        lt=lambda v: v.rstrip(" !.\u2026")
+        if not (q and lt(q) and lt(q) in (lt(text),lt(desc))): continue
+        if editable: continue   # a field that holds the label is no button
+        score=4
+        if clickable: score+=1
+        if focusable: score+=1
     else:
         if not (q and (q in rid_seg or q in text or q in desc)): continue
         score=0
@@ -2377,11 +2387,17 @@ for e in els:
         if sboxes and not inbox(*frame(e)): continue
         if enum: cand(e,10,xy); continue
         emit(e,xy); sys.exit(0)
-    if not (q and (q in ident or q in label or q in value or q in title)): continue
+    # dismiss (#230): the whole label, any case - not a part of a longer text.
+    if mode=="label":
+        # A closing "!", "." or "..." is no part of the label ("Got it!").
+        lt=lambda v: v.rstrip(" !.\u2026")
+        if not (q and lt(q) and lt(q) in (lt(label),lt(value),lt(title))) or editable: continue
+    elif not (q and (q in ident or q in label or q in value or q in title)): continue
     score=0
-    if q==ident: score+=6
+    if mode=="label": pass   # an id earns nothing here (#230)
+    elif q==ident: score+=6
     elif q in ident: score+=5
-    if q in (label,value,title): score+=4
+    if mode=="label" or q in (label,value,title): score+=4   # label: all equal, as on Android
     elif q in label or q in value or q in title: score+=2
     if editable: score+=3
     if control: score+=1
@@ -2686,6 +2702,10 @@ tap_text_optional(){ local xy st=0 v idx="${2:-}"; xy="$(find_el "$1" text exact
   [ -n "$xy" ] && { tap $xy || die "optional tap '$1': the device refused the tap"; ok "optional tap '$1'"; } || warn "optional '$1' not present — skipped"; }
 # Auto-dismiss the interstitials that derail flows (Save Password, notifications, promos…)
 # only SAFE interstitial labels — never Cancel/Close/OK (those navigate/confirm)
+# A label is the WHOLE text or description of an element, in any case (#230): a
+# word inside a longer text ("... later ...") is no button. find_el mode "label".
+# So "Maybe Later" and "Skip for now" are labels of their own, no longer covered
+# by "Later" and "Skip". A button whose id "dismissIds" lists is found by that id.
 DISMISS_LABELS=("Not Now" "Not now" "Maybe Later" "Later" "Skip for now" "Skip" "No thanks" "No Thanks" "Got it")
 # Whose button a label is (#227). A label says nothing about it: a card on the
 # screen had a footer button "Skip" of its own, dismiss took it for a pop-up and
@@ -2713,6 +2733,9 @@ try: ids=json.loads(os.environ.get("YUKTI_DISMISS_IDS") or "[]")
 except ValueError: ids=[]
 n=lambda s: " ".join(str(s or "").split()).lower()
 raw=sys.stdin.read()
+# the same rule as the lookup: a closing "!", "." or "..." is no part of a label
+lt=lambda v: v.rstrip(" !.\u2026")
+label=lt(label)
 best=None; own=None
 if plat=="android":
     for m in re.finditer(r"<node\b[^>]*>",raw):
@@ -2726,7 +2749,7 @@ if plat=="android":
         if not (x2>x1 and y2>y1 and x1<=x<=x2 and y1<=y<=y2): continue
         area=(x2-x1)*(y2-y1); who=(area,a("package"),a("resource-id"))
         if a("clickable")=="true" and (best is None or area<best[0]): best=who
-        if label in (n(a("text")),n(a("content-desc"))) and (own is None or area<own[0]): own=who
+        if label and label in (lt(n(a("text"))),lt(n(a("content-desc")))) and (own is None or area<own[0]): own=who
 else:
     try: els=json.loads(raw)
     except ValueError: els=None
@@ -2740,7 +2763,7 @@ else:
         tr=e.get("traits"); tr=tr if isinstance(tr,list) else []
         who=(fw*fh,app,str(e.get("AXUniqueId") or e.get("identifier") or ""))
         if (n(e.get("type"))=="button" or "button" in [n(v) for v in tr]) and (best is None or who[0]<best[0]): best=who
-        if label in (n(e.get("AXLabel")),n(e.get("AXValue"))) and (own is None or who[0]<own[0]): own=who
+        if label and label in (lt(n(e.get("AXLabel"))),lt(n(e.get("AXValue")))) and (own is None or who[0]<own[0]): own=who
 hit=best or own
 if hit is None: print("unknown"); sys.exit(0)
 _,pkg,rid=hit
@@ -2803,13 +2826,13 @@ dismiss_mine(){ local v
 # match is judged as the first one was: covered, or the app's own, is passed by.
 dismiss_other(){ local i=0 st xy v; DISMISS_XY=""
   while :; do
-    st=0; xy="$(find_el "$1" text exact centre "" "$i")" || st=$?
+    st=0; xy="$(find_el "$1" label exact centre "" "$i")" || st=$?
     [ "$st" -ne 5 ] || return 0
     [ "$st" -eq 0 ] || { HELD_TREE=""; lookup_die "$st"; }
     [ -n "$xy" ] || return 0
     i=$((i + 1))
     [ "$xy" != "$2" ] || continue
-    v="$(ihit "$1" text $xy "" "$((i - 1))")"
+    v="$(ihit "$1" label $xy "" "$((i - 1))")"
     case "$v" in covered*) continue;; esac
     dismiss_mine "$1" $xy || continue
     DISMISS_XY="$xy"; return 0
@@ -2820,8 +2843,18 @@ dismiss_other(){ local i=0 st xy v; DISMISS_XY=""
 # up dismiss taps nothing and says so; the step that follows meets the screen as
 # it is. Android reports the keyboard's state and not its frame, so this is the
 # whole screen, not the part under the keyboard, on both platforms alike.
-dismiss(){ local L xy st hit v round=0
+dismiss(){ local L xy st hit v round=0 I LISTED=()
   dismiss_ids
+  # The ids the app named (#227): found by id, whatever the label of the element
+  # says ("Skip tour" on a button that carries "Skip"). Before #230 a listed id
+  # was tapped only when the label's word had found the element first; now every
+  # listed id on the screen is tapped, so the list names buttons to tap.
+  if [ -n "$YUKTI_DISMISS_IDS" ]; then
+    while IFS= read -r I; do [ -z "$I" ] || LISTED+=("$I"); done <<EOF_LISTED
+$("$PY" -c 'import json,sys
+for i in json.loads(sys.argv[1]): print(i)' "$YUKTI_DISMISS_IDS")
+EOF_LISTED
+  fi
   while :; do
     HELD_TREE=""
     # ui() says why itself and leaves non-zero from the substitution; the step
@@ -2830,12 +2863,12 @@ dismiss(){ local L xy st hit v round=0
     [ -n "$HELD_TREE" ] || die "dismiss: the screen came back empty"
     hit=""; xy=""
     for L in "${DISMISS_LABELS[@]}"; do
-      st=0; xy="$(find_el "$L")" || st=$?
+      st=0; xy="$(find_el "$L" label)" || st=$?
       [ "$st" -eq 0 ] || { HELD_TREE=""; lookup_die "$st"; }
       # A covered match is a button under something else (a card's own Skip
       # behind the tab bar), not an interstitial on top: leave it (see ihit).
       if [ -n "$xy" ]; then
-        v="$(ihit "$L" text $xy)"
+        v="$(ihit "$L" label $xy)"
         case "$v" in
           ok) ;;
           covered*) warn "dismiss: '$L' is covered by ${v#covered } - not a pop-up, left alone"; xy=""; continue;;
@@ -2848,6 +2881,20 @@ dismiss(){ local L xy st hit v round=0
         hit="$L"; break
       fi
     done
+    if [ -z "$hit" ] && [ "${#LISTED[@]}" -gt 0 ]; then
+      for L in "${LISTED[@]}"; do
+        st=0; xy="$(find_el "$L" id exact centre)" || st=$?
+        [ "$st" -eq 0 ] || { HELD_TREE=""; lookup_die "$st"; }
+        [ -n "$xy" ] || continue
+        v="$(ihit "$L" id $xy)"
+        case "$v" in
+          ok) ;;
+          covered*) warn "dismiss: '$L' is covered by ${v#covered } - not a pop-up, left alone"; xy=""; continue;;
+          *) warn "dismiss: could not read what is under '$L' at ${xy/ /,} - tapping as before";;
+        esac
+        hit="$L"; break
+      done
+    fi
     [ -n "$hit" ] || { HELD_TREE=""; return 0; }
     # Asked of the tree in hand on iOS, of the input method on Android.
     st=0; kb_shown || st=$?

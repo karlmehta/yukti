@@ -756,6 +756,16 @@ step stops and says so, without reading the screen a seventh time - it does not
 claim to know what is left on it. A screen that answers every tap with another
 interstitial is news, not something to keep tapping at.
 
+A label is the whole text or description of an element, in any case (#230). A
+card's subtitle that held the word "later" in a long sentence was taken for a
+"Later" button, and its centre was tapped six times. Now "later" inside a longer
+text is no button; a button "Later" or "LATER" is. An id is no label either: the
+element must say the label, not be named after it. A text field that holds the
+label is no button. A closing "!", "." or "..." and spaces are no part of the
+label, on both sides: a button "Got it!" is the label "Got it". This is the
+whole-label rule `assertText` uses by default, with the case folded and the
+closing mark left out (`assertText` keeps the mark and the case).
+
 A label does not say whose button it is (#227). A card had a footer button
 "Skip" of its own; `dismiss` took it for a pop-up, the card moved on to its next
 question, the keyboard came up, and the taps after the first went into the
@@ -777,7 +787,14 @@ framework's ids (`android:id/button2`), not the app's, and on iOS no identifier.
 Android the smallest clickable node there (the button around its text), on iOS
 the smallest control. On Android "the app's" is the package of
 `$YUKTI_VARIANT`, so a run with the key names its variant, or the step stops and
-says so. Without the key `dismiss` taps by the label as it always did.
+says so. Without the key `dismiss` taps by the label, whole, as above.
+
+An element whose id is on the list is found by that id, whatever its label
+says (a change in #230: before, a listed id was tapped only when a word of the
+label had found the element first; now every listed id on the screen is tapped,
+unless something covers it, so the list names buttons to tap): a button "Skip tour" that carries a listed id is dismissed, though the
+label "Skip" is not all of its text. The nine labels are looked for first, as
+whole labels; the listed ids after them.
 
 While a keyboard is up, `dismiss` taps nothing and says so, with or without the
 key. The keyboard draws in a window of its own, outside the tree the labels are
