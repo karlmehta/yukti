@@ -5345,10 +5345,15 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
       case "$dir" in up|down) c="${xy##* }";; *) c="${xy%% *}";; esac
       seen="$xy"
       # A bar pinned over the list ends the band (#225): the element has to
-      # stand above it, clear of it by the same margin as of the band's edge.
+      # stand above it. The margin of "clear" is kept from the band's edge and
+      # is not taken off the bar's top as well (#238): the margin stands in for the
+      # bars a band cannot see, and this bar is read from the tree. Taken off
+      # twice it asked for a fifth of the band of free list above every bar, a
+      # raised tab that sticks 61 px into the list included, and a row in full
+      # view at the end of a list failed as not clear.
       phi="$hi"; pc=""
       case "$dir" in up|down) pc="$(band_cut "$lbl" "$mode" $xy "$h")"
-        if [ -n "$pc" ] && [ "$pc" -lt "$bhi" ]; then phi=$(( pc - m ))
+        if [ -n "$pc" ] && [ "$pc" -lt "$bhi" ]; then phi=$(( pc < hi ? pc : hi ))
           [ -n "$pinned" ] || printf '  · a bar is pinned over the list from y %s - the band ends there\n' "$pc" >&2; pinned=1; fi;;
       esac
       if [ "$c" -lt "$phi" ] && [ "$c" -gt "$lo" ]; then HELD_TREE=""; printf '%s' "$xy"; return 0; fi
@@ -5557,7 +5562,7 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
   st=0; xy="$(find_el "$lbl" "$mode")" || st=$?; [ "$st" -eq 0 ] || { HELD_TREE=""; lookup_die "$st"; }
   [ -n "$xy" ] || [ -z "$had" ] || [ -z "$lsw" ] || lost_note "$had" "$lsw" "$dir" "$w" "$h" "${flen:-}" "${lnudge:-$dir}"
   phi="$hi"; pc=""
-  case "$dir" in up|down) [ -z "$xy" ] || { pc="$(band_cut "$lbl" "$mode" $xy "$h")"; [ -z "$pc" ] || [ "$pc" -ge "$bhi" ] || phi=$(( pc - m )); };; esac
+  case "$dir" in up|down) [ -z "$xy" ] || { pc="$(band_cut "$lbl" "$mode" $xy "$h")"; [ -z "$pc" ] || [ "$pc" -ge "$bhi" ] || phi=$(( pc < hi ? pc : hi )); };; esac
   HELD_TREE=""
   if [ -n "$xy" ]; then
     printf '%s' "$xy"

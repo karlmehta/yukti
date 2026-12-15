@@ -4559,17 +4559,54 @@ begin "pinned bar: tapId under a raised tab fails as covered by the tab, nothing
 status_is 1; has out.txt "'target' at 540,2100 is covered by tab-mid - not tapped"; lacks adb/log "input tap"
 verdict
 
-# "edges":"clear" keeps the margin of the band's edge above the bar as well:
-# the band of this screen (164 to 2306) has a margin of 428, so the id has to
-# stand above 1900 - 428 = 1472. At 1500 it is swiped once more, at 1300 it is
-# clear.
+# "edges":"clear" keeps its margin from the band's edge, and the bar only ends
+# the band: the band of this screen (164 to 2306) has a margin of 428, so the
+# clear band ends at 1878, or at the top of a bar that starts above that. The
+# margin is not taken off the bar's top as well (#238). It was: an id had to stand
+# above 1900 - 428 = 1472, so at 1500, 400 px above the bar, it was swiped once
+# more, and where the list had ended the step failed as not clear.
 dev_case pin-clear
 screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 1500)")$(pbar)")"
-screen "$case_dir/adb/dump-2.xml" "$(pframe "$(idify "$(dlist B Target 1300)")$(pbar)")"
 flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target", "edges": "clear" }'
 run_flow "$case_dir/flow.json"
-begin "pinned bar: with edges clear the id has to stand the band's margin above the bar"
-status_is 0; count_is adb/log "input swipe" 1; has out.txt "a bar is pinned over the list from y 1900"
+begin "pinned bar: with edges clear an id above the bar and clear of the band's edge is clear - 0 swipes, also where the list has ended"
+status_is 0; lacks adb/log "input swipe"; has out.txt "a bar is pinned over the list from y 1900"
+verdict
+
+# The screen of #238: a tab bar below the list with its middle button
+# raised 100 px into the last rows, and a row in full view at 1700, the list at
+# its end. The raised button is a bar in the row's column, from 2100; the clear
+# band still ends at 1878, not at 2100 - 428 = 1672.
+dev_case pin-clear-raised-tab
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 1700)")$PTABS")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target", "edges": "clear" }' '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: with edges clear a row in full view above a raised tab is clear at the end of the list - 0 swipes, tapped"
+status_is 0; lacks adb/log "input swipe"; has adb/log "input tap 540 1700"; lacks out.txt "cannot be moved clear"
+verdict
+
+# The bar still ends the band with edges clear: a row whose centre is under the
+# raised tab is swiped above it, and stands clear of the band's edge after that.
+dev_case pin-clear-raised-tab-under
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 2100)")$PTABS")"
+screen "$case_dir/adb/dump-2.xml" "$(pframe "$(idify "$(dlist B Target 1900)")$PTABS")"
+screen "$case_dir/adb/dump-3.xml" "$(pframe "$(idify "$(dlist C Target 1700)")$PTABS")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: with edges clear an id under a raised tab is swiped above it and clear of the band's edge - 2 swipes"
+status_is 0; count_is adb/log "input swipe" 2; has out.txt "a bar is pinned over the list from y 2100"
+verdict
+
+# A bar that starts above the end of the clear band (from 1700, the clear band
+# to 1878) ends it: at 1700 the id's centre is at the bar's top and is swiped,
+# at 1500 it is clear.
+dev_case pin-clear-tall-bar
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(dlist A Target 1700)")$(pbar '[0,1700][1080,2200]')")"
+screen "$case_dir/adb/dump-2.xml" "$(pframe "$(idify "$(dlist B Target 1500)")$(pbar '[0,1700][1080,2200]')")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar: with edges clear a bar that starts above the clear band's end ends it - the id is swiped above the bar, once"
+status_is 0; count_is adb/log "input swipe" 1; has out.txt "a bar is pinned over the list from y 1700"
 verdict
 
 dev_case pin-clear-none
