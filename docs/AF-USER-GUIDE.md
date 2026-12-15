@@ -415,7 +415,10 @@ bar, where the tap that follows hits the overlay instead of the element.
 band in from each end - and keeps swiping until it does. At the end of the list
 the last row cannot move any further: there the step passes when the element is
 whole inside the part of the list on the screen (the list cut at the band and at
-a bar pinned over it), wherever that is on the screen.
+a bar pinned over it), wherever that is on the screen, and nothing is drawn over
+it. On Android that is anything the screen draws later over its frame (a
+floating button, a raised tab, a header); on iOS the element's centre is asked,
+as before a tap, so a cover off its centre is not seen there.
 
 Which way those swipes go is decided by where the element is, not by the
 direction the search came from. A row at the top edge has to travel down the
@@ -476,7 +479,10 @@ The misses to tell apart:
   part of it is outside the part of the list on the screen. The line says which
   edge it crosses: `the edge of the list` (the list clips the row), `the edge of
   the band` (the screen's own bars), `the edge of the screen` (sideways) or `a bar
-  pinned over the list`.
+  pinned over the list`. A frame wholly past the list's own edge adds `it is not
+  in that list` - a button of a footer below the list, which no swipe moves. When
+  the frame is inside but something is drawn over it, the line names that
+  instead: `help-fab is drawn over its frame`.
 - on Android, `under a bar pinned over its list, and the swipes did not bring it
   above the bar` - the list ended (or the swipes ran out) with the element's
   centre under a footer or a raised tab drawn over the list, where the user does

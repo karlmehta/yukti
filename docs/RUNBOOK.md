@@ -924,7 +924,12 @@ would follow is the thing the request exists to prevent. At the end of the list
 the band is no longer the measure (#139): the last row of a list that ends low on
 the screen can never reach the clear band, so there the element passes when its
 frame is whole inside the visible part of the list - the list cut at the band and
-at a bar pinned over it - and fails naming the edge its frame crosses.
+at a bar pinned over it - and nothing is drawn over it, and fails naming the edge
+its frame crosses or what lies over it. On Android "drawn over" is read from the
+tree: a later node that can be touched or read and meets the frame, other than
+the parts of the element's own touchable. On iOS the tree is flat, so the
+element's centre is asked as a tap asks it; a cover off the centre passes there,
+as it does for a tap.
 
 Those swipes follow the element's position, not the search direction. A row at
 the top edge travels down the screen; nudging it the way the search walked would
