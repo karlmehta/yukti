@@ -4950,9 +4950,12 @@ begin "clear at the end: a row whose foot is under a pinned bar fails and names 
 status_is 1; has out.txt "its frame, y 1800..1960, reaches below the visible part of the list, which ends at y 1900 - a bar pinned over the list"
 verdict
 
-# The same bar, the row whole above it: inside the visible part.
+# The same bar, the row whole above it: inside the visible part. The row sits
+# low enough that its centre (1880) is past the clear band (to 1878), so the
+# search reaches the end of the list and the frame rule answers; higher up the
+# row would be clear in the search itself (#238) and this line would not show.
 dev_case clear-end-pinned-above
-screen "$case_dir/adb/dump-1.xml" "$(pframe "$(clist '[0,200][1080,2200]' 1700 1880)$(pbar)")"
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(clist '[0,200][1080,2200]' 1860 1900)$(pbar)")"
 flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
 run_flow "$case_dir/flow.json"
 begin "clear at the end: a row whole above a pinned bar passes"
