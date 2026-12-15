@@ -2781,16 +2781,24 @@ print("covered",cover) if cover else print("ok")
 # What the tree draws over an element's frame at the end of a list (#139), on
 # Android. The band of a list knows only a bar pinned over its foot (PIN_PY), so
 # a floating button over part of the last row, a raised tab in its column or a
-# header over the first row passed there; on main every such step was red. Over
-# the frame is: a node that comes after the element in the order of the tree
-# (drawn later: not the element, not inside it, not around it), that holds
-# something a person can touch or read (pin_filled: a fade does not count), and
-# whose frame meets the element's. Nodes inside the nearest touchable that holds
-# the element are a part of the same control (a label and its icon), not over
-# it. Measured as a separate script on the 50 saved trees of the real failures
-# of #139: it names a floating button over a form's last button and the
-# footer over a row that already fails as under a bar, and is silent on
-# the other 48. Answers "covered <id or class>" or "ok"; never a text.
+# header over the first row passed there; on main every such step was red. The
+# element is the node with its frame that answers the query (a backing box with
+# the same frame drawn before it is not the element), else the first with that
+# frame. Over the frame is: a node that comes after the outermost list that
+# holds the element (drawn over the list: what the list itself holds after the
+# element - a title or a row the app lays out as its sibling, or the page's text
+# under a strip inside the page - is the content of the list, not over it), or
+# after the element when no list holds it, that
+# holds something a person can touch or read (pin_filled: a fade does not
+# count), and whose frame meets the element's. Nodes inside the nearest
+# touchable that holds the element are a part of the same control (a label and
+# its icon), not over it. A limit: a node of the same list drawn over the
+# element (a section header that sticks inside the list) is not seen, as a bar
+# that comes before the list in the tree is not (#225). Measured as a separate
+# script on the 50 saved trees of the real failures of #139: it names a floating
+# button over a form's last button and the footer over a row that already fails
+# as under a bar, and is silent on the other 48. Answers "covered <id or
+# class>" or "ok"; never a text.
 # No single quote in here: it goes into a single-quoted Python argument.
 OVER_PY='
 import sys
@@ -2801,11 +2809,13 @@ except ET.ParseError: print("ok"); sys.exit(0)
 ix=pin_index(root); nodes,end,par=ix
 ts=[t for t in nodes if pin_box(t)==bx]
 if not ts: print("ok"); sys.exit(0)
+q=" ".join(sys.argv[2].split()).lower() if len(sys.argv)>3 else ""
+ts=[t for t in ts if q and pin_match(t,q,sys.argv[3])] or ts
 t=ts[0]; own=t; p=t
 while p is not None and p.tag=="node":
     if p.get("clickable")=="true": own=p; break
     p=par.get(id(p))
-last=max(end[id(t)],end[id(own)])
+last=max([end[id(t)],end[id(own)]]+[end[id(L)] for L in pin_lists(ix,t)[-1:]])
 for n in nodes[last+1:]:
     k=pin_box(n)
     if not k or not pin_filled(n): continue
@@ -5294,7 +5304,7 @@ scroll_to(){ local t0 st=0; t0="$(now)"; SCROLL_N=0; SWIPED_BY=adb; SWIPE_FAR=""
   scroll_search "$@" || st=$?
   printf '  · search %s swipes %d ms\n' "$SCROLL_N" $(( ($(us_of "$(now)") - $(us_of "$t0")) / 1000 )) >&2
   return "$st"; }
-scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrollToText}" grow="${5:-$SCROLL_GROW_WAIT}" mode="${6:-text}" xy c lo hi blo bhi m w h seen="" nudge st probe prev="" ctl=0 ended="" flat="" kb="" end0="" far t1 tn waited=0 tw="" budget exp="" lost="" backed="" nofar="" bdir dmode="" dprev="" dlen=0 dlast="" k100=100 full r e aim want dprobe dkeep dt dk above="" had="" lsw="" sat="" gone="" backs=0 lnudge="" gc gm slen=0 flen="" alen="" blen="" aw bxy="" jr fsg=1 jb phi pc pinned="" ebox="" ecov="" vis="" e1 e2
+scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrollToText}" grow="${5:-$SCROLL_GROW_WAIT}" mode="${6:-text}" xy c lo hi blo bhi m w h seen="" nudge st probe prev="" ctl=0 ended="" flat="" kb="" end0="" far t1 tn waited=0 tw="" budget exp="" lost="" backed="" nofar="" bdir dmode="" dprev="" dlen=0 dlast="" k100=100 full r e aim want dprobe dkeep dt dk above="" had="" lsw="" sat="" gone="" backs=0 lnudge="" gc gm slen=0 flen="" alen="" blen="" aw bxy="" jr fsg=1 jb phi pc pinned="" ebox="" ecov="" vis="" e1 e2 ov=""
   case "$dir" in up|down|left|right) ;; *) die "$verb: '$dir' is not a direction - use up, down, left or right";; esac
   case "$dir" in down) bdir=up;; up) bdir=down;; left) bdir=right;; right) bdir=left;; esac
   set -- $(screen_wh); w="${1:-$BASIS_W}"; h="${2:-$BASIS_H}"; SWIPE_H="$h"
@@ -5401,7 +5411,7 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
       if [ "$clear" = clear ] && [ "$ctl" = 1 ]; then
         ebox="$(find_el "$lbl" "$mode" exact box 2>/dev/null)" || ebox=""
         if [ -n "$ebox" ] && is_android; then
-          ecov="$(printf '%s' "$HELD_TREE" | "$PY" -c "$PIN_PY$OVER_PY" "$ebox" 2>/dev/null)" || ecov=""; fi
+          ecov="$(printf '%s' "$HELD_TREE" | "$PY" -c "$PIN_PY$OVER_PY" "$ebox" "$lbl" "$mode" 2>/dev/null)" || ecov=""; fi
       fi
       # Too near one end: reveal what lies on that side, which moves the element
       # towards the other. `up` and `left` reveal what is above and to the left,
@@ -5613,10 +5623,13 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
           # nothing at all, while on main this step was red for any element
           # here, a floating button over it included. Android: the tree drawn
           # over the frame, read with the frame (OVER_PY). iOS: the point is
-          # asked, as before a tap (ihit), and no answer passes as a tap goes.
-          if is_android; then r="$ecov"; else r="$(ihit "$lbl" "$mode" $xy)"; fi
+          # asked, as before a tap (ihit), and no answer passes as a tap goes;
+          # on Android a rule that answered nothing passes the same way, and
+          # says so.
+          if is_android; then r="${ecov:-unknown}"; ov="its frame, $gc $e1..$e2"
+          else r="$(ihit "$lbl" "$mode" $xy)"; ov="its centre, ${xy/ /,}"; fi
           case "$r" in
-            covered\ *) printf ';%s is drawn over its frame, %s %s..%s, and the list has ended - it cannot move out from under that' "${r#covered }" "$gc" "$e1" "$e2"
+            covered\ *) printf ';%s is drawn over %s, and the list has ended - it cannot move out from under that' "${r#covered }" "$ov"
               return 9;;
             unknown) printf "  · could not read what is over '%s' at %s - passing as a tap would\n" "$lbl" "${xy/ /,}" >&2;;
           esac
@@ -5628,21 +5641,22 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
         # list across to the screen, not to the side band), a bar pinned over
         # the list, or the list's own edge, which clips its rows.
         case "$dir" in up|down) jb="$blo"; jr="$bhi"; r="the edge of the band";; *) jb=0; jr="$w"; r="the edge of the screen";; esac
-        # A frame wholly past the list's own edge is not a row of that list (a
-        # button of a footer laid out below it): the list does not clip it and
-        # its swipes do not move it, so the line says that instead.
+        # A frame wholly past the list's own edge (a button of a footer laid
+        # out below it, or a row the list hides): the list shows none of it and
+        # the swipes, which have ended, did not bring it in - the line says
+        # that much, which is measured; whether it is in the list is not.
         if [ "$e2" -gt "$2" ]; then
           case "$dir" in up|down) gm=below;; *) gm="to the right of";; esac
           if [ -n "$pc" ] && [ "$2" -eq "$pc" ]; then gone="a bar pinned over the list"
           elif [ "$2" -ge "$jr" ]; then gone="$r"
-          elif [ "$e1" -ge "$2" ]; then gone="the edge of the list; it is not in that list, and swiping the list does not move it"
+          elif [ "$e1" -ge "$2" ]; then gone="the edge of the list; the list shows none of it, and swiping did not bring it in"
           else gone="the edge of the list"; fi
           aim=reaches; [ "$e1" -ge "$2" ] && aim="lies wholly"
           printf ';its frame, %s %s..%s, %s %s the visible part of the list, which ends at %s %s - %s' "$gc" "$e1" "$e2" "$aim" "$gm" "$gc" "$2" "$gone"
         else
           case "$dir" in up|down) gm=above;; *) gm="to the left of";; esac
           if [ "$1" -le "$jb" ]; then gone="$r"
-          elif [ "$e2" -le "$1" ]; then gone="the edge of the list; it is not in that list, and swiping the list does not move it"
+          elif [ "$e2" -le "$1" ]; then gone="the edge of the list; the list shows none of it, and swiping did not bring it in"
           else gone="the edge of the list"; fi
           aim=reaches; [ "$e2" -le "$1" ] && aim="lies wholly"
           printf ';its frame, %s %s..%s, %s %s the visible part of the list, which starts at %s %s - %s' "$gc" "$e1" "$e2" "$aim" "$gm" "$gc" "$1" "$gone"

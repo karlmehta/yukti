@@ -5070,6 +5070,51 @@ begin "clear at the end: a floating button asked for by its id is not covered by
 status_is 0; lacks out.txt "drawn over"
 verdict
 
+# Not over it: a backing box with the same frame drawn before the element (the
+# review of #139, round 2). The element is the node that answers the query, not
+# the first with its frame, so it is not named as over itself.
+dev_case clear-end-backing
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(pn list "" android.widget.ScrollView false true '[0,200][1080,2200]' "$(pn "" 'A 1' android.widget.TextView false false '[40,1500][1040,1600]')$(pn "" "" android.view.ViewGroup false false '[40,1990][1040,2150]')$(pn row Offline android.widget.Button true false '[40,1990][1040,2150]')")")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "row", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "clear at the end: a backing box with the element's frame before it does not name the element as over itself"
+status_is 0; has out.txt "inside its visible part (y 200..2200) - clear"; lacks out.txt "drawn over"
+verdict
+
+# Not over it: the content of a container that the app lays out as its next
+# siblings inside the same list (a title after a header box). What the list
+# holds is the list, not drawn over it.
+dev_case clear-end-content-after
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(pn list "" android.widget.ScrollView false true '[0,200][1080,2200]' "$(pn "" 'A 1' android.widget.TextView false false '[40,1500][1040,1600]')$(pn header "" android.view.ViewGroup false false '[40,1990][1040,2150]')$(pn header-title 'Week goals' android.widget.TextView false false '[60,2000][1000,2060]')")")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "header", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "clear at the end: a title laid out after its header in the same list is not over the header"
+status_is 0; has out.txt "inside its visible part (y 200..2200) - clear"; lacks out.txt "drawn over"
+verdict
+
+# Not over it: a tile of a strip that lies inside a page, and the page's own
+# text laid out after the strip, its top under the tiles. On the screen the
+# strip is drawn over that text, not under it: only what comes after the
+# outermost list that holds the element is over it.
+dev_case clear-end-strip-in-page
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(pn page "" android.widget.ScrollView false true '[0,200][1080,2200]' "$(pn strip "" android.widget.HorizontalScrollView false true '[0,800][1080,1100]' "$(pn "" 'A 1' android.widget.TextView false false '[300,900][500,1000]')$(pn "" Target android.widget.TextView false false '[850,900][1000,1000]')")$(pn "" 'Steps today' android.widget.TextView false false '[40,990][1040,1090]')")")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "direction": "right", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "clear at the end, sideways: page text after a strip inside the page is not over the strip's last tile"
+status_is 0; has out.txt "inside its visible part (x 0..1080) - clear"; lacks out.txt "drawn over"
+verdict
+
+# A limit, as in #225: a bar that comes before the list in the tree is drawn
+# under it by that order, so neither the band nor the rule of what is over the
+# frame sees it, and the last row under it passes.
+dev_case clear-end-bar-before
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(pbar)$(clist '[0,200][1080,2200]' 1950 2150)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "clear at the end: a bar before the list in the tree is not seen over the last row (a limit)"
+status_is 0; has out.txt "inside its visible part (y 200..2200) - clear"; lacks out.txt "drawn over"
+verdict
+
 # iOS: the point is asked, as before a tap. A footer button drawn over the foot
 # of the list answers for the last row's centre.
 ios_case clear-end-ios-footer
@@ -5079,17 +5124,17 @@ ipoint save 20 770 362 60 Button
 flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
 run_ios "$case_dir/flow.json"
 begin "clear at the end, iOS: the last row under a footer button fails and names it"
-status_is 1; has out.txt "save is drawn over its frame, y 780..820, and the list has ended"
+status_is 1; has out.txt "save is drawn over its centre, 170,800, and the list has ended"
 verdict
 
-# Not a row of the list: a button of a footer laid out below it. The list does
-# not clip it and does not move it - the line says so.
+# Not a row of the list: a button of a footer laid out below it. The list shows
+# none of it and the swipes did not bring it in - the line says that much.
 dev_case clear-end-not-in-list
 screen "$case_dir/adb/dump-1.xml" "$(pframe "$(clist '[0,200][1080,2150]' 1500 1600)$(pn foot "" android.view.ViewGroup false false '[0,2150][1080,2400]' "$(pn go Proceed android.widget.Button true false '[40,2200][1040,2350]')")")"
 flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Proceed", "edges": "clear" }'
 run_flow "$case_dir/flow.json"
 begin "clear at the end: an element wholly below the list is named as not in it"
-status_is 1; has out.txt "its frame, y 2200..2350, lies wholly below the visible part of the list, which ends at y 2150 - the edge of the list; it is not in that list, and swiping the list does not move it"
+status_is 1; has out.txt "its frame, y 2200..2350, lies wholly below the visible part of the list, which ends at y 2150 - the edge of the list; the list shows none of it, and swiping did not bring it in"
 verdict
 
 # The other ends of the line: above the list, past the top of the band, to the
