@@ -840,7 +840,10 @@ foot of a strip that scrolls sideways inside the page) is no bar over it: it
 scrolls with the page. Then, in the column of the element, the band of
 `scrollToText` / `scrollToId` ends at the top of the bar, and the search swipes
 until the element stands above it (the log says `a bar is pinned over the list
-from y N`); with `"edges":"clear"` it stands the band's margin above it. When the
+from y N`). With `"edges":"clear"` the margin is still measured from the band's
+edge, not from the bar: the element's centre stands above the bar and a fifth of
+the band in from the band's ends, so a row in full view above a raised tab is
+clear; a tall element can still reach under the bar. When the
 list ends (or the swipes run out) with the element still under the bar, the step
 fails: `under a bar pinned over its list, and the swipes did not bring it above
 the bar`. A bar of any width counts in its own column: the raised middle button
