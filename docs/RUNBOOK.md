@@ -926,10 +926,17 @@ the screen can never reach the clear band, so there the element passes when its
 frame is whole inside the visible part of the list - the list cut at the band and
 at a bar pinned over it - and nothing is drawn over it, and fails naming the edge
 its frame crosses or what lies over it. On Android "drawn over" is read from the
-tree: a later node that can be touched or read and meets the frame, other than
-the parts of the element's own touchable. On iOS the tree is flat, so the
-element's centre is asked as a tap asks it; a cover off the centre passes there,
-as it does for a tap.
+tree: a node drawn after the outermost list that holds the element (after the
+element, when no list holds it) that can be touched or read and meets the frame, other
+than the parts of the element's own touchable. What the list itself holds is
+not over the element, even when the app lays a title out as the next sibling of
+its header. Limits on Android: a node of the same list drawn over the element
+(a section header that sticks inside the list) is not seen, nor is a bar that
+comes before the list in the tree (as for the band, #225). If the tree cannot
+be read for it, the step passes with `could not read what is over`. On iOS the
+tree is flat, so the element's centre is asked as a tap asks it; a cover off
+the centre passes there, as it does for a tap, and no answer passes with the
+same line.
 
 Those swipes follow the element's position, not the search direction. A row at
 the top edge travels down the screen; nudging it the way the search walked would
