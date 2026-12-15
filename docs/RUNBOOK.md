@@ -414,7 +414,8 @@ flow sets the same stop on any screen size. Either share left out stays at the
 centre, `100%` is the last pixel inside, and a point off the screen fails the
 step. On iOS the point is checked like the centre is: a thumb with an id of its
 own over it fails the step as covered, so tap the thumb by its id or the track
-away from it.
+away from it. On Android a point under a bar pinned over the element's list
+fails as covered too (#225, below).
 
 ```json
 {"do":"tapId","value":"slider-track","at":{"x":"50%"}}
@@ -824,6 +825,54 @@ search by label keeps them: a label above the screen is found there, and
 keeps only what is on the screen, as every search does on Android: a target
 above the screen needs `"direction":"up"`. Written and checked against the fake
 idb and the fake adb only; not yet run on a device or a simulator.
+
+A bar pinned over the list (#225), Android. A form with a pinned button at its
+foot draws a footer over the last rows of the list, and those rows are still in
+the tree and on the screen. The engine takes a bar from the tree: a node drawn
+after the list (later in the tree, outside the list and its containers) whose top
+is inside the visible part of the list, whose bottom reaches the foot of that
+part, and which holds something to touch or read - inside it in the tree, or
+drawn after it inside its frame. The second is how the app draws a form's footer:
+an empty box from the footer's top to the foot of the screen, and the button as
+the box's next sibling, ending short of the foot; the bar is the box, from its
+top. A node inside a list that also holds the list (a card of the page over the
+foot of a strip that scrolls sideways inside the page) is no bar over it: it
+scrolls with the page. Then, in the column of the element, the band of
+`scrollToText` / `scrollToId` ends at the top of the bar, and the search swipes
+until the element stands above it (the log says `a bar is pinned over the list
+from y N`); with `"edges":"clear"` it stands the band's margin above it. When the
+list ends (or the swipes run out) with the element still under the bar, the step
+fails: `under a bar pinned over its list, and the swipes did not bring it above
+the bar`. A bar of any width counts in its own column: the raised middle button
+of a tab bar laid out below the list, which sticks up into its last rows, is one.
+A bar at least half as wide as the list also ends the part of the list a swipe
+starts in. With no element on the screen to go by, the search swipes the list a
+person sees most of (its part inside the band, down to a bar) and never a list
+another list is drawn over: with a bottom sheet open that has a list of its own,
+that is the sheet's list, whatever the height of the sheet, not the strip of
+the page above it. A tap on a point inside a bar (`tapId`, `tapText`,
+`optionalTapText`, `swipeId`, `swipeText`, and dismiss) fails as
+`covered by <id>`, as on iOS (`optionalTapText` and dismiss leave it alone and
+go on), and `assertId` on an element under one fails - when the bar also
+covers half the element's width: a row as wide as the list under a narrow
+raised tab is still seen. Not seen as a
+bar: a footer laid out below the list that does not reach into it, an empty
+shape with nothing drawn in its frame (a fade), a button floating over the list
+with nothing behind it that reaches the list's foot, and a bar raised over the
+list from before it in the tree (z-index). A wide transparent layer at the foot
+of the screen that lets touches through, with a button drawn in it, is read as a
+bar. A bottom sheet with no list of its own leaves the page's list the only
+one: a search for a row not on the screen swipes the part of the page above the
+sheet (on a device that is the sheet's backdrop, and what the touch does to the
+sheet is not measured). When that part is shorter than 150 px, too short for a
+swipe of 60 px, or the sheet starts above the list, the swipe is drawn on the
+whole list, as before #225, and lands on the sheet. Nothing in such a sheet
+scrolls: close the sheet before a search of the page. A
+sheet that starts above the page's list (as tall as the screen) is no bar over
+it, so a row of the page under it reads as on the screen. iOS is unchanged: its
+tree is flat and does not say what is drawn over what; there the hit test of
+the tap stops the tap. Checked against the fake adb and against saved trees of
+the app (1080x2400); not yet run on a device.
 
 On Android an up or down swipe goes down the middle of the screen, from 70% of
 its height to 30% of it (the other way for `up`). It used to be a fixed 400 pixels
