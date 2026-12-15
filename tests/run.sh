@@ -5133,7 +5133,7 @@ dev_case clear-end-not-in-list
 screen "$case_dir/adb/dump-1.xml" "$(pframe "$(clist '[0,200][1080,2150]' 1500 1600)$(pn foot "" android.view.ViewGroup false false '[0,2150][1080,2400]' "$(pn go Proceed android.widget.Button true false '[40,2200][1040,2350]')")")"
 flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Proceed", "edges": "clear" }'
 run_flow "$case_dir/flow.json"
-begin "clear at the end: an element wholly below the list is named as not in it"
+begin "clear at the end: an element wholly below the list says the list shows none of it"
 status_is 1; has out.txt "its frame, y 2200..2350, lies wholly below the visible part of the list, which ends at y 2150 - the edge of the list; the list shows none of it, and swiping did not bring it in"
 verdict
 
