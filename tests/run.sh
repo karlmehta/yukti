@@ -4881,6 +4881,141 @@ has adb/log "input swipe 540 1630 540 920"; lacks adb/log "input swipe 540 416"
 verdict
 
 
+# ── edges clear on the last element of a list (#139) ─────────────────────────
+# The clear band of the fake 1080x2400 screen is 592..1878 (the band 164..2306
+# less a fifth of it at each side). A list that has ended cannot move its last
+# row into it: at the end the frame is held against the visible part of the
+# list instead - the list clipped to the band and to a bar pinned over it.
+# clist <list bounds> <row y1> <row y2> - a list whose last row is Target.
+clist(){ printf '<node index="0" text="" resource-id="com.example:id/list" class="android.widget.ScrollView" package="com.example" content-desc="" scrollable="true" bounds="%s">' "$1"
+  printf '<node index="0" text="A 1" resource-id="" class="android.widget.TextView" package="com.example" content-desc="" scrollable="false" bounds="[40,%d][1040,%d]" />' $(( $2 - 300 )) $(( $2 - 200 ))
+  printf '<node index="0" text="Target" resource-id="" class="android.widget.TextView" package="com.example" content-desc="" scrollable="false" bounds="[40,%d][1040,%d]" />' "$2" "$3"
+  printf '</node>'; }
+
+dev_case clear-end-inside
+screen "$case_dir/adb/dump-1.xml" "$(dlist A Target 2100)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "clear at the end: the last row, whole inside the list, passes though it is below the clear band"
+status_is 0; has out.txt "· at the end of the list, inside its visible part (y 200..2200) - clear"
+lacks out.txt "cannot be moved clear"
+verdict
+
+# The first example of #139, scaled to this screen: the list ends above a tab
+# bar laid out below it, nothing over the row.
+dev_case clear-end-tabbar
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(idify "$(clist '[0,500][1080,2150]' 1950 2010)")$(pn tabs "" android.view.ViewGroup false false '[0,2150][1080,2400]')")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target", "edges": "clear" }' '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "clear at the end: scrollToId on a last row above a tab bar laid out below the list passes, and tapId goes"
+status_is 0; has out.txt "inside its visible part (y 500..2150) - clear"; has adb/log "input tap 540 1980"
+verdict
+
+# The second example: no bar at all, the list runs to the foot of the band.
+dev_case clear-end-history
+screen "$case_dir/adb/dump-1.xml" "$(clist '[0,367][1080,2300]' 2000 2290)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "clear at the end: a tall last row of a list with no bar passes"
+status_is 0; has out.txt "inside its visible part (y 367..2300) - clear"
+verdict
+
+# The frame crosses the list's own edge: the list clips the row.
+dev_case clear-end-clipped
+screen "$case_dir/adb/dump-1.xml" "$(clist '[0,200][1080,2200]' 2100 2260)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "clear at the end: a row cut by the foot of its list fails and names that edge"
+status_is 1; has out.txt "scrollToText: 'Target' is at the end of the list and cannot be moved clear of the band edge - it is at 540 2180; its frame, y 2100..2260, reaches below the visible part of the list, which ends at y 2200 - the edge of the list"
+lacks out.txt "fixed bar"
+verdict
+
+# The frame crosses the foot of the band: the list runs on under the
+# navigation bar.
+dev_case clear-end-band
+screen "$case_dir/adb/dump-1.xml" "$(clist '[0,200][1080,2400]' 2240 2360)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "clear at the end: a row past the foot of the band fails and names the band"
+status_is 1; has out.txt "its frame, y 2240..2360, reaches below the visible part of the list, which ends at y 2306 - the edge of the band"
+verdict
+
+# A bar pinned over the list (#225): the row's centre above the bar, its foot
+# under it.
+dev_case clear-end-pinned
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(clist '[0,200][1080,2200]' 1800 1960)$(pbar)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "clear at the end: a row whose foot is under a pinned bar fails and names the bar"
+status_is 1; has out.txt "its frame, y 1800..1960, reaches below the visible part of the list, which ends at y 1900 - a bar pinned over the list"
+verdict
+
+# The same bar, the row whole above it: inside the visible part.
+dev_case clear-end-pinned-above
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(clist '[0,200][1080,2200]' 1700 1880)$(pbar)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "clear at the end: a row whole above a pinned bar passes"
+status_is 0; has out.txt "inside its visible part (y 200..1900) - clear"
+verdict
+
+# The top of a list, searched up: the first row cannot move further down.
+dev_case clear-end-top
+screen "$case_dir/adb/dump-1.xml" "$(dlist A Target 300)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "direction": "up", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "clear at the start: the first row, searched up, passes inside the list"
+status_is 0; has out.txt "inside its visible part (y 200..2200) - clear"
+verdict
+
+# scrollToId takes the same way.
+dev_case clear-end-id
+screen "$case_dir/adb/dump-1.xml" "$(idify "$(dlist A Target 2100)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "clear at the end: scrollToId on the last row passes as well"
+status_is 0; has out.txt "inside its visible part (y 200..2200) - clear"
+verdict
+
+# Sideways: the band on x is 75..1005, clear 261..819; across, list_probe clips
+# the list to the screen, 0..1080.
+dev_case clear-end-side
+screen "$case_dir/adb/dump-1.xml" "<node index=\"0\" text=\"\" resource-id=\"com.example:id/row\" class=\"android.widget.HorizontalScrollView\" package=\"com.example\" content-desc=\"\" scrollable=\"true\" bounds=\"[0,800][1080,1100]\"><node index=\"0\" text=\"A 1\" resource-id=\"\" class=\"android.widget.TextView\" package=\"com.example\" content-desc=\"\" scrollable=\"false\" bounds=\"[300,900][500,1000]\" /><node index=\"0\" text=\"Target\" resource-id=\"\" class=\"android.widget.TextView\" package=\"com.example\" content-desc=\"\" scrollable=\"false\" bounds=\"[850,900][1000,1000]\" /></node>"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "direction": "right", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "clear at the end, sideways: the last tile inside the strip passes"
+status_is 0; has out.txt "inside its visible part (x 0..1080) - clear"
+verdict
+
+dev_case clear-end-side-off
+screen "$case_dir/adb/dump-1.xml" "<node index=\"0\" text=\"\" resource-id=\"com.example:id/row\" class=\"android.widget.HorizontalScrollView\" package=\"com.example\" content-desc=\"\" scrollable=\"true\" bounds=\"[0,800][1080,1100]\"><node index=\"0\" text=\"A 1\" resource-id=\"\" class=\"android.widget.TextView\" package=\"com.example\" content-desc=\"\" scrollable=\"false\" bounds=\"[300,900][500,1000]\" /><node index=\"0\" text=\"Target\" resource-id=\"\" class=\"android.widget.TextView\" package=\"com.example\" content-desc=\"\" scrollable=\"false\" bounds=\"[950,900][1150,1000]\" /></node>"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "direction": "right", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "clear at the end, sideways: a tile cut by the side of the screen fails and names the screen"
+status_is 1; has out.txt "its frame, x 950..1150, reaches to the right of the visible part of the list, which ends at x 1080 - the edge of the screen"
+verdict
+
+# The helper's read takes the same way.
+helper_case clear-end-helper
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(hlist A Target 2100)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_helper flow "$case_dir/flow.json"
+begin "clear at the end, helper: the last row inside the list passes"
+status_is 0; has out.txt "inside its visible part (y 200..2200) - clear"
+verdict; helper_done
+
+# iOS: the band is 60..840 points, clear 216..684. The last element at 780..820
+# of a list that reaches 870.
+ios_case clear-end-ios
+tree "$case_dir/idb/desc-1.json" "$(ielf ScrollView "scroll view" "" 0 100 402 770)" "$(ielf StaticText text Mid 20 400 300 40)" \
+  "$(ielf StaticText text Target 20 780 300 40)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "edges": "clear" }'
+run_ios "$case_dir/flow.json"
+begin "clear at the end, iOS: the last element inside the list passes"
+status_is 0; has out.txt "inside its visible part (y 100..840) - clear"
+verdict
+
 # ── an element at zero size, and a wait that may end without it (#111, #112) ─
 # The root node comes first: the engine takes the first bounds of a dump as the
 # screen. The button is the case these were made for - in the tree, at a point.

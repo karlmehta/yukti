@@ -920,7 +920,11 @@ screen: leave a `wait` or a `waitFor` between them.
 `"edges":"clear"` keeps swiping until the element sits a fifth of the band in
 from both ends, and fails naming its position if it never does. A row under a
 sticky bottom bar cannot be moved, and that failure is the point: the tap that
-would follow is the thing the request exists to prevent.
+would follow is the thing the request exists to prevent. At the end of the list
+the band is no longer the measure (#139): the last row of a list that ends low on
+the screen can never reach the clear band, so there the element passes when its
+frame is whole inside the visible part of the list - the list cut at the band and
+at a bar pinned over it - and fails naming the edge its frame crosses.
 
 Those swipes follow the element's position, not the search direction. A row at
 the top edge travels down the screen; nudging it the way the search walked would
@@ -1130,8 +1134,9 @@ swipes go down the middle. Seen and swiped away: `came into view at 540 1879 and
 the swipes took it out of view again` - "not on screen" would be a false reason
 for an element the run had on the screen, which is the class the assertions
 themselves were fixed for. With `"edges":"clear"`, seen but stuck at the end:
-`is at the end of the list and cannot be moved clear of the band edge`, which is
-usually content under a fixed bar.
+`is at the end of the list and cannot be moved clear of the band edge; its frame,
+y 2100..2260, reaches below the visible part of the list, which ends at y 2200 -
+the edge of the list` - the edge is named, not guessed.
 
 One limit, on x. The clear band is a little over half the width, and a sideways
 swipe travels two fifths of the visible list, so on a narrow screen -

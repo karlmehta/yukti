@@ -5259,7 +5259,7 @@ scroll_to(){ local t0 st=0; t0="$(now)"; SCROLL_N=0; SWIPED_BY=adb; SWIPE_FAR=""
   scroll_search "$@" || st=$?
   printf '  · search %s swipes %d ms\n' "$SCROLL_N" $(( ($(us_of "$(now)") - $(us_of "$t0")) / 1000 )) >&2
   return "$st"; }
-scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrollToText}" grow="${5:-$SCROLL_GROW_WAIT}" mode="${6:-text}" xy c lo hi blo bhi m w h seen="" nudge st probe prev="" ctl=0 ended="" flat="" kb="" end0="" far t1 tn waited=0 tw="" budget exp="" lost="" backed="" nofar="" bdir dmode="" dprev="" dlen=0 dlast="" k100=100 full r e aim want dprobe dkeep dt dk above="" had="" lsw="" sat="" gone="" backs=0 lnudge="" gc gm slen=0 flen="" alen="" blen="" aw bxy="" jr fsg=1 jb phi pc pinned=""
+scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrollToText}" grow="${5:-$SCROLL_GROW_WAIT}" mode="${6:-text}" xy c lo hi blo bhi m w h seen="" nudge st probe prev="" ctl=0 ended="" flat="" kb="" end0="" far t1 tn waited=0 tw="" budget exp="" lost="" backed="" nofar="" bdir dmode="" dprev="" dlen=0 dlast="" k100=100 full r e aim want dprobe dkeep dt dk above="" had="" lsw="" sat="" gone="" backs=0 lnudge="" gc gm slen=0 flen="" alen="" blen="" aw bxy="" jr fsg=1 jb phi pc pinned="" ebox="" vis="" e1 e2
   case "$dir" in up|down|left|right) ;; *) die "$verb: '$dir' is not a direction - use up, down, left or right";; esac
   case "$dir" in down) bdir=up;; up) bdir=down;; left) bdir=right;; right) bdir=left;; esac
   set -- $(screen_wh); w="${1:-$BASIS_W}"; h="${2:-$BASIS_H}"; SWIPE_H="$h"
@@ -5283,6 +5283,7 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
     HELD_TREE=""; HELD_TREE="$(ui)" || exit 1
     st=0; xy="$(find_el "$lbl" "$mode")" || st=$?; [ "$st" -eq 0 ] || { HELD_TREE=""; lookup_die "$st"; }
     [ -n "$xy" ] || [ -z "$had" ] || [ -z "$lsw" ] || lost_note "$had" "$lsw" "$dir" "$w" "$h" "${flen:-}" "${lnudge:-$dir}"
+    ebox=""; vis=""
     # On the screen before the swipe and after it (#229): how far the element
     # travelled on the axis of the swipe, the way the finger went, against the
     # finger of that swipe, says whether the slow tail held - a list does not
@@ -5357,6 +5358,10 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
           [ -n "$pinned" ] || printf '  · a bar is pinned over the list from y %s - the band ends there\n' "$pc" >&2; pinned=1; fi;;
       esac
       if [ "$c" -lt "$phi" ] && [ "$c" -gt "$lo" ]; then HELD_TREE=""; printf '%s' "$xy"; return 0; fi
+      # Not clear: the frame of the element, from the same held tree, for the
+      # end of the list below (#139). Only a step that asks to be clear pays
+      # for it, and only while the element is outside the clear band.
+      [ "$clear" = clear ] && { ebox="$(find_el "$lbl" "$mode" exact box 2>/dev/null)" || ebox=""; }
       # Too near one end: reveal what lies on that side, which moves the element
       # towards the other. `up` and `left` reveal what is above and to the left,
       # so the element travels down and right.
@@ -5509,7 +5514,7 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
     fi
     flat=""
     set -- $probe
-    lsw="$1 $2 $3 ${20:-}"; lnudge="$nudge"
+    lsw="$1 $2 $3 ${20:-}"; lnudge="$nudge"; vis="${16:-} ${17:-}"
     if [ -n "$prev" ] && same_rows "$prev" "$1 $2 $3"; then
       if [ "$ctl" = 1 ] && [ -n "$lost$above$gone" ]; then
         # On the way back the list stopped at its start without the lost seam
@@ -5547,7 +5552,41 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
     # user does not see it, with or without "clear" - status 12, not a pass.
     if [ -n "$xy" ]; then printf '%s' "$xy"
       case "$dir" in up|down) [ -n "$pc" ] && [ "$pc" -lt "$bhi" ] && [ "${xy##* }" -ge "$pc" ] && return 12;; esac
-      [ "$clear" = clear ] && return 9; return 0; fi
+      [ "$clear" = clear ] || return 0
+      # Clear, and the list has ended with the element outside the clear band
+      # (#139). The band is a share of the screen; the list ends where it ends,
+      # and its last row cannot move further. So at the end the question is
+      # the list's: the element's frame inside the visible part of the list
+      # (list_probe's a1..a2 - the list clipped to the band and to a bar
+      # pinned over it) is seen whole and passes. Outside it, the step fails
+      # and says which edge the frame crosses. The frame is the one of the
+      # element at xy; without it, or without the list, the old answer.
+      set -- $ebox
+      if [ "$#" -ge 4 ] && [ -n "${vis// /}" ] && [ "$1" -le "${xy%% *}" ] && [ "${xy%% *}" -le "$3" ] && [ "$2" -le "${xy##* }" ] && [ "${xy##* }" -le "$4" ]; then
+        case "$dir" in up|down) e1="$2"; e2="$4"; gc=y;; *) e1="$1"; e2="$3"; gc=x;; esac
+        set -- $vis
+        if [ "$e1" -ge "$1" ] && [ "$e2" -le "$2" ]; then
+          printf '  · at the end of the list, inside its visible part (%s %s..%s) - clear\n' "$gc" "$1" "$2" >&2
+          return 0
+        fi
+        # The edge the frame crosses, and what lies past it: on y the band's
+        # edge (the screen's own bars), on x the screen's (list_probe clips a
+        # list across to the screen, not to the side band), a bar pinned over
+        # the list, or the list's own edge, which clips its rows.
+        case "$dir" in up|down) jb="$blo"; jr="$bhi"; r="the edge of the band";; *) jb=0; jr="$w"; r="the edge of the screen";; esac
+        if [ "$e2" -gt "$2" ]; then
+          case "$dir" in up|down) gm=below;; *) gm="to the right of";; esac
+          if [ -n "$pc" ] && [ "$2" -eq "$pc" ]; then gone="a bar pinned over the list"
+          elif [ "$2" -ge "$jr" ]; then gone="$r"
+          else gone="the edge of the list"; fi
+          printf ';its frame, %s %s..%s, reaches %s the visible part of the list, which ends at %s %s - %s' "$gc" "$e1" "$e2" "$gm" "$gc" "$2" "$gone"
+        else
+          case "$dir" in up|down) gm=above;; *) gm="to the left of";; esac
+          if [ "$1" -le "$jb" ]; then gone="$r"; else gone="the edge of the list"; fi
+          printf ';its frame, %s %s..%s, reaches %s the visible part of the list, which starts at %s %s - %s' "$gc" "$e1" "$e2" "$gm" "$gc" "$1" "$gone"
+        fi
+      fi
+      return 9; fi
     if [ -n "$seen" ]; then printf '%s' "$seen"; return 5; fi
     return 6
   fi
@@ -5885,7 +5924,7 @@ scroll_miss(){ case "$1" in
 # last lookup came back empty, and the step passed. The runbook recommends this
 # step in front of an assertion, so the documented way to reach something below
 # the fold was also the way to miss it in silence.
-scroll_to_step(){ local lbl="${1:-}" dir="${2:-down}" clear="${3:-}" grow="${4:-$SCROLL_GROW_WAIT}" mode="${5:-text}" xy st=0 verb what
+scroll_to_step(){ local lbl="${1:-}" dir="${2:-down}" clear="${3:-}" grow="${4:-$SCROLL_GROW_WAIT}" mode="${5:-text}" xy st=0 verb what r
   # scrollToId (#181) is the same search with the element matched by its id: a
   # target below the fold is reached by its testID, not by its copy.
   verb=scrollToText; what="'$lbl'"; [ "$mode" = id ] && { verb=scrollToId; what="id '$lbl'"; }
@@ -5902,7 +5941,10 @@ scroll_to_step(){ local lbl="${1:-}" dir="${2:-down}" clear="${3:-}" grow="${4:-
     4) die "$verb: $what came into view but never landed clear of the band edges in $(scroll_budget)s of swiping - it is at $xy";;
     5) die "$verb: $what came into view at $xy and the swipes took it out of view again - it is not on the screen now";;
     6|7|8) die "$verb: $(scroll_miss "$st" "$what" "$dir" "$grow")";;
-    9) die "$verb: $what is at the end of the list and cannot be moved clear of the band edge - it is at $xy; content may be hidden under a fixed bar";;
+    # 9 (#139): the coordinates, then after a semicolon the edge of the list
+    # the element's frame crosses - empty when the frame could not be read.
+    9) r=""; case "$xy" in *';'*) r="; ${xy#*;}"; xy="${xy%%;*}";; esac
+       die "$verb: $what is at the end of the list and cannot be moved clear of the band edge - it is at $xy$r";;
     12) die "$verb: $what is at $xy, under a bar pinned over its list, and the swipes did not bring it above the bar - the user does not see it there";;
     *) lookup_die "$st";;
   esac
