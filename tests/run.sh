@@ -6306,7 +6306,7 @@ expect "check: a state that is not true or false is refused" 1 \
 new_case in-wrong-step
 flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "Ada", "in": "greeting" }'
 expect "check: in on a step that does not take it is refused" 1 \
-  "step 1 'tapId': step 'tapId' does not take \"in\" - only assertText, assertNotText, waitFor, tapText, assertCount, assertCountId do" check "$case_dir/flow.json"
+  "step 1 'tapId': step 'tapId' does not take \"in\" - only assertText, assertNotText, waitFor, tapText, assertCount, assertCountId, assertNumber do" check "$case_dir/flow.json"
 
 new_case tap-in-timeout
 flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "Terms of Use", "in": "consent-note", "timeout": 5 }'
@@ -8378,7 +8378,7 @@ expect "check: an inIndex that is not a whole number is refused" 1 \
 new_case in-index-wrong-step
 flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "opt", "inIndex": 1 }'
 expect "check: inIndex on a step that does not take in is refused" 1 \
-  "step 1 'tapId': step 'tapId' does not take \"inIndex\" - only assertText, assertNotText, waitFor, tapText, assertCount, assertCountId do" check "$case_dir/flow.json"
+  "step 1 'tapId': step 'tapId' does not take \"inIndex\" - only assertText, assertNotText, waitFor, tapText, assertCount, assertCountId, assertNumber do" check "$case_dir/flow.json"
 
 new_case in-any-false
 flow_file "$case_dir/flow.json" '{ "do": "assertText", "value": "20 kg", "in": "row", "inAny": false, "index": 1 }'
@@ -10061,6 +10061,371 @@ begin "time by kind: the read line is as it was"
 status_is 0; grep -qE '^  · read dump [0-9]+ ms$' "$case_dir/out.txt" || no "no read line in its old form"
 kinds_add_up
 verdict
+
+# ── the number next to some words: assertNumber (#50) ───────────────────────
+# nnode <text> <y> [desc] - a label 1080 wide and 100 high at y.
+nnode(){ printf '<node index="0" text="%s" resource-id="" class="android.widget.TextView" package="com.example" content-desc="%s" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,%d][1080,%d]" />' \
+  "$1" "${3:-}" "$2" "$(( $2 + 100 ))"; }
+N_STATS="$(nnode 'Progress 150%' 100)$(nnode 'Steps 7,900' 300)$(nnode 'Floors 12' 500)$(nnode 'Weight 72.5 kg' 700)"
+
+dev_case num-pass
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$N_STATS")"
+flow_file "$case_dir/flow.json" '{ "do": "assertNumber", "value": "Progress", "op": "lessThan", "number": 200 }' \
+  '{ "do": "assertNumber", "value": "Progress", "op": "greaterThan", "number": 100 }' \
+  '{ "do": "assertNumber", "value": "Progress", "op": "equals", "number": 150 }' \
+  '{ "do": "assertNumber", "value": "Steps", "equals": 8000, "tolerance": "2%" }' \
+  '{ "do": "assertNumber", "value": "Floors", "equals": 10, "tolerance": 2 }' \
+  '{ "do": "assertNumber", "value": "Weight", "between": [30, 300] }' \
+  '{ "do": "assertNumber", "value": "Floors", "between": [12, 12] }'
+run_flow "$case_dir/flow.json"
+begin "assertNumber: every shape passes, and the line says what was read"
+status_is 0; fake_used
+has out.txt "assertNumber: Progress: read 150, expected less than 200 - the element reads 'Progress 150%'"
+has out.txt "assertNumber: Progress: read 150, expected more than 100"
+has out.txt "assertNumber: Progress: read 150, expected 150 -"
+has out.txt "assertNumber: Steps: read 7900, expected 8000 ±2% - the element reads 'Steps 7,900'"
+has out.txt "assertNumber: Floors: read 12, expected 10 ±2 -"
+has out.txt "assertNumber: Weight: read 72.5, expected between 30 and 300 - the element reads 'Weight 72.5 kg'"
+has out.txt "assertNumber: Floors: read 12, expected between 12 and 12"
+verdict
+
+# One step a flow: the first that fails ends it. Each line is the step, then
+# the words of the failure.
+while IFS='|' read -r n stp words; do
+  dev_case "num-fail-$n"
+  screen "$case_dir/adb/dump-1.xml" "$(sroot "$N_STATS")"
+  flow_file "$case_dir/flow.json" "$stp"
+  run_flow "$case_dir/flow.json"
+  begin "assertNumber fails ($n), with the number read on the console and in the report"
+  status_is 1; has out.txt "assertNumber FAILED: $words"; has res/flow.xml "$words"
+  verdict
+done <<'CASES'
+less|{ "do": "assertNumber", "value": "Progress", "op": "lessThan", "number": 150 }|Progress: read 150, expected less than 150 - the element reads 'Progress 150%'
+greater|{ "do": "assertNumber", "value": "Progress", "op": "greaterThan", "number": 150 }|Progress: read 150, expected more than 150
+equals|{ "do": "assertNumber", "value": "Progress", "op": "equals", "number": 151 }|Progress: read 150, expected 151
+share|{ "do": "assertNumber", "value": "Steps", "equals": 8000, "tolerance": "1%" }|Steps: read 7900, expected 8000 ±1%
+abs|{ "do": "assertNumber", "value": "Floors", "equals": 10, "tolerance": 1.5 }|Floors: read 12, expected 10 ±1.5
+bare|{ "do": "assertNumber", "value": "Steps", "equals": 7901 }|Steps: read 7900, expected 7901
+above|{ "do": "assertNumber", "value": "Weight", "between": [30, 72] }|Weight: read 72.5, expected between 30 and 72
+below|{ "do": "assertNumber", "value": "Weight", "between": [72.6, 300] }|Weight: read 72.5, expected between 72.6 and 300
+CASES
+
+# The formats one routine reads on both platforms. The no-break space comes as
+# the dump writes it, a raw character, and the lookup keeps it: it groups
+# thousands, an ordinary space does not.
+NBSP="$(printf '\302\240')"; RSQ="$(printf '\342\200\231')"
+dev_case num-formats
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$(nnode "Steps 2${NBSP}848" 100)$(nnode 'Calories 1,234' 200)$(nnode 'Distance 1.4 mi' 300)$(nnode 'Speed 60 km/h' 400)$(nnode 'Split 12/20' 500)$(nnode 'Total 1.234,5' 600)$(nnode 'Ratio 12,5' 700)$(nnode 'Sum 1,234,567.25' 800)$(nnode 'Delta -3 today' 900)$(nnode 'Route A-7 open' 1000)$(nnode 'Day 3: 2,848 steps' 1100)$(nnode 'Vol 0,125 l' 1200)$(nnode 'Dose .5 ml' 1300)$(nnode 'Lakh 12,34,567' 1400)$(nnode 'Sets 3 100 kg' 1500)$(nnode "Units 1${RSQ}234" 1600)$(nnode 'Long 1000,500' 1700)")"
+flow_file "$case_dir/flow.json" '{ "do": "assertNumber", "value": "Steps", "equals": 2848 }' \
+  '{ "do": "assertNumber", "value": "Calories", "equals": 1234 }' \
+  '{ "do": "assertNumber", "value": "Distance", "equals": 1.4 }' \
+  '{ "do": "assertNumber", "value": "Speed", "equals": 60 }' \
+  '{ "do": "assertNumber", "value": "Split", "equals": 12 }' \
+  '{ "do": "assertNumber", "value": "Total", "equals": 1234.5 }' \
+  '{ "do": "assertNumber", "value": "Ratio", "equals": 12.5 }' \
+  '{ "do": "assertNumber", "value": "Sum", "equals": 1234567.25 }' \
+  '{ "do": "assertNumber", "value": "Delta", "op": "lessThan", "number": 0 }' \
+  '{ "do": "assertNumber", "value": "Route A", "equals": 7 }' \
+  '{ "do": "assertNumber", "value": "Day 3", "equals": 2848 }' \
+  '{ "do": "assertNumber", "value": "Vol", "op": "lessThan", "number": 1 }' \
+  '{ "do": "assertNumber", "value": "Dose", "equals": 0.5 }' \
+  '{ "do": "assertNumber", "value": "Lakh", "equals": 1234567 }' \
+  '{ "do": "assertNumber", "value": "Sets", "equals": 3 }' \
+  '{ "do": "assertNumber", "value": "Units", "equals": 1234 }' \
+  '{ "do": "assertNumber", "value": "Long", "equals": 1000.5 }'
+run_flow "$case_dir/flow.json"
+begin "assertNumber: thousands, fractions, units, signs, and what a plain space does not group"
+status_is 0
+has out.txt "Steps: read 2848, expected 2848 - the element reads 'Steps 2${NBSP}848'"
+has out.txt "Calories: read 1234, expected 1234"
+has out.txt "Distance: read 1.4, expected 1.4"
+has out.txt "Speed: read 60, expected 60"
+has out.txt "Split: read 12, expected 12"
+has out.txt "Total: read 1234.5, expected 1234.5"
+has out.txt "Ratio: read 12.5, expected 12.5"
+has out.txt "Sum: read 1234567.25, expected 1234567.25"
+has out.txt "Delta: read -3, expected less than 0"
+has out.txt "Route A: read 7, expected 7"
+has out.txt "Day 3: read 2848, expected 2848"
+has out.txt "Vol: read 0.125, expected less than 1"
+has out.txt "Dose: read 0.5, expected 0.5"
+has out.txt "Lakh: read 1234567, expected 1234567"
+has out.txt "Sets: read 3, expected 3 - the element reads 'Sets 3 100 kg'"
+has out.txt "Units: read 1234, expected 1234"
+has out.txt "Long: read 1000.5, expected 1000.5"
+verdict
+
+# The number nearest the words, not the first in the text: a merged label
+# carries other figures, and the first of them passed for the one asked about.
+dev_case num-nearest
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$(nnode 'Rate 72, Steps 2,848' 100)$(nnode 'Walk 5 · Floors 900' 300)$(nnode '1,500 Laps · 3 km' 500)$(nnode '5 Rounds 7' 700)")"
+flow_file "$case_dir/flow.json" '{ "do": "assertNumber", "value": "Steps", "equals": 2848 }' \
+  '{ "do": "assertNumber", "value": "Floors", "equals": 900 }' \
+  '{ "do": "assertNumber", "value": "Laps", "equals": 1500 }' \
+  '{ "do": "assertNumber", "value": "Rounds", "equals": 7 }'
+run_flow "$case_dir/flow.json"
+begin "assertNumber: the number nearest the words, before or after them, the one after on a tie"
+status_is 0
+has out.txt "Steps: read 2848, expected 2848"
+has out.txt "Floors: read 900, expected 900"
+has out.txt "Laps: read 1500, expected 1500"
+has out.txt "Rounds: read 7, expected 7"
+verdict
+
+# Labels in a row: a colon after the words belongs to them, so "Max: 180" is
+# read after "Max", not the 60 a space before it; a line break between two
+# labels folds into a space the same way. Words joined by a no-break space are
+# found, and a run of points before a digit is not a decimal point.
+dev_case num-labels
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$(nnode 'Min: 60 Max: 180' 100)$(nnode 'Laps: 2,848&#10;Floors: 12' 300)$(nnode "Goal 8${NBSP}000 Walk${NBSP}today 2${NBSP}848" 500)$(nnode 'Retry in...5 s' 700)")"
+flow_file "$case_dir/flow.json" '{ "do": "assertNumber", "value": "Min", "equals": 60 }' \
+  '{ "do": "assertNumber", "value": "Floors", "equals": 12 }' \
+  '{ "do": "assertNumber", "value": "Walk today", "equals": 2848 }' \
+  '{ "do": "assertNumber", "value": "Retry", "equals": 5 }' \
+  '{ "do": "assertNumber", "value": "Max", "between": [0, 100] }'
+run_flow "$case_dir/flow.json"
+begin "assertNumber: labels in a row, words with a no-break space, points before a digit"
+status_is 1
+has out.txt "assertNumber: Min: read 60, expected 60"
+has out.txt "assertNumber: Floors: read 12, expected 12 - the element reads 'Laps: 2,848 Floors: 12'"
+has out.txt "assertNumber: Walk today: read 2848, expected 2848"
+has out.txt "assertNumber: Retry: read 5, expected 5"
+has out.txt "assertNumber FAILED: Max: read 180, expected between 0 and 100 - the element reads 'Min: 60 Max: 180'"
+verdict
+
+# The other field is named only when it holds a number apart from the words.
+dev_case num-other-same
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$(nnode 'Day 3' 100 'Day 3')")"
+flow_file "$case_dir/flow.json" '{ "do": "assertNumber", "value": "Day 3", "equals": 3 }'
+run_flow "$case_dir/flow.json"
+begin "assertNumber: a number only inside the words is no number, in either field"
+status_is 1
+has out.txt "assertNumber FAILED: 'Day 3' is on the screen with no number beside it - the element reads 'Day 3'"
+lacks out.txt "its content-desc reads"
+verdict
+
+# The edge of a tolerance, a negative expected number, a share of 0, and
+# "op": "equals" with a tolerance.
+dev_case num-tolerance
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$(nnode 'Steps 7,840' 100)$(nnode 'Delta -12' 300)$(nnode 'Zero 0' 500)")"
+flow_file "$case_dir/flow.json" '{ "do": "assertNumber", "value": "Steps", "equals": 8000, "tolerance": "2%" }' \
+  '{ "do": "assertNumber", "value": "Delta", "equals": -10, "tolerance": "20%" }' \
+  '{ "do": "assertNumber", "value": "Zero", "equals": 0, "tolerance": "2%" }' \
+  '{ "do": "assertNumber", "value": "Steps", "op": "equals", "number": 7850, "tolerance": 10 }'
+run_flow "$case_dir/flow.json"
+begin "assertNumber: a tolerance includes its edge, works below 0, and goes with op equals"
+status_is 0
+has out.txt "Steps: read 7840, expected 8000 ±2%"
+has out.txt "Delta: read -12, expected -10 ±20%"
+has out.txt "Zero: read 0, expected 0 ±2%"
+has out.txt "Steps: read 7840, expected 7850 ±10"
+verdict
+
+while IFS='|' read -r n txt stp words; do
+  dev_case "num-edge-$n"
+  screen "$case_dir/adb/dump-1.xml" "$(sroot "$(nnode "$txt" 100)")"
+  flow_file "$case_dir/flow.json" "$stp"
+  run_flow "$case_dir/flow.json"
+  begin "assertNumber fails just past the edge, or on a label with no value ($n)"
+  status_is 1; has out.txt "assertNumber FAILED: $words"
+  verdict
+done <<'CASES'
+share|Steps 7,839.99|{ "do": "assertNumber", "value": "Steps", "equals": 8000, "tolerance": "2%" }|Steps: read 7839.99, expected 8000 ±2%
+zero|Zero 0.01|{ "do": "assertNumber", "value": "Zero", "equals": 0, "tolerance": "2%" }|Zero: read 0.01, expected 0 ±2%
+label with no value|Rate: -- Steps: 2,848|{ "do": "assertNumber", "value": "Rate", "op": "lessThan", "number": 10000 }|'Rate' is on the screen with no number beside it - the element reads 'Rate: -- Steps: 2,848'
+label written with its colon|Rate: -- Steps: 2,848|{ "do": "assertNumber", "value": "Rate:", "op": "lessThan", "number": 10000 }|'Rate:' is on the screen with no number beside it
+last label with no value|Steps: 2,848 Floors: --|{ "do": "assertNumber", "value": "Floors", "op": "lessThan", "number": 10000 }|'Floors' is on the screen with no number beside it
+CASES
+
+dev_case num-none
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$(nnode 'Steps' 100)$(nnode 'Floors' 300)")"
+flow_file "$case_dir/flow.json" '{ "do": "assertNumber", "value": "Steps", "op": "lessThan", "number": 10 }'
+run_flow "$case_dir/flow.json"
+begin "assertNumber: a field with no number fails by name, not as a number out of range"
+status_is 1
+has out.txt "assertNumber FAILED: 'Steps' is on the screen with no number beside it - the element reads 'Steps'"
+lacks out.txt "expected less than"
+verdict
+
+# The words in one field and the number in another: not read, said by name,
+# with the field that holds the number - the step reads the number next to the
+# words, and a value apart from them is a different ask.
+dev_case num-other-field
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$(nnode 'Steps' 100 '2,848')")"
+flow_file "$case_dir/flow.json" '{ "do": "assertNumber", "value": "Steps", "equals": 2848 }'
+run_flow "$case_dir/flow.json"
+begin "assertNumber: words in the text and the number in the content-desc fail by name, naming the other field"
+status_is 1
+has out.txt "assertNumber FAILED: 'Steps' is on the screen with no number beside it - the element reads 'Steps' - its content-desc reads '2,848', a number apart from the words, which this step does not read"
+verdict
+
+dev_case num-heading
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$(nnode 'Steps' 100)$(nnode 'Steps today 2,848' 300)")"
+flow_file "$case_dir/flow.json" '{ "do": "assertNumber", "value": "steps", "equals": 2848 }' \
+  '{ "do": "assertNumber", "value": "Sleep", "equals": 8 }'
+run_flow "$case_dir/flow.json"
+begin "assertNumber: the row with the number wins over a heading above it; words not on the screen fail as missing"
+status_is 1
+has out.txt "assertNumber: steps: read 2848, expected 2848 - the element reads 'Steps today 2,848'"
+has out.txt "assertNumber FAILED: 'Sleep' not on screen"
+verdict
+
+dev_case num-desc
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$(nnode '' 100 'Battery, 72 percent')")"
+flow_file "$case_dir/flow.json" '{ "do": "assertNumber", "value": "Battery", "op": "greaterThan", "number": 20 }'
+run_flow "$case_dir/flow.json"
+begin "assertNumber: the number is read in the content-desc the words are in"
+status_is 0; has out.txt "Battery: read 72, expected more than 20 - the element reads 'Battery, 72 percent'"
+verdict
+
+dev_case num-in-index
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$(xnode card-a "" 0 100 1080 300)$(nnode 'Score 10' 120)$(xnode card-b "" 0 400 1080 600)$(nnode 'Score 20' 420)")"
+flow_file "$case_dir/flow.json" '{ "do": "assertNumber", "value": "Score", "in": "card-b", "equals": 20 }' \
+  '{ "do": "assertNumber", "value": "Score", "index": 0, "equals": 10 }' \
+  '{ "do": "assertNumber", "value": "Score", "index": 1, "equals": 20 }' \
+  '{ "do": "assertNumber", "value": "Score", "index": 2, "equals": 20 }'
+run_flow "$case_dir/flow.json"
+begin "assertNumber: \"in\" and \"index\" pick the element as assertText does"
+status_is 1
+has out.txt "assertNumber: Score: read 20, expected 20 - the element reads 'Score 20'"
+has out.txt "assertNumber: Score: read 10, expected 10 - the element reads 'Score 10'"
+ilines_are 2 "assertNumber: Score: read 20, expected 20"
+has out.txt "assertNumber FAILED: index 2 is out of range: 2 elements match 'Score'"
+verdict
+
+dev_case num-cli
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$N_STATS")"
+env -u ANDROID_SDK_ROOT -u YUKTI_VARIANT -u YUKTI_CONFIG ANDROID_HOME="$ROOT/tests/fake-sdk" YUKTI_PLATFORM=android YUKTI_HELPER=0 \
+  FAKE_ADB_DIR="$case_dir/adb" TMPDIR="$case_dir/tmp" "$YUKTI" assert-number Steps equals 8000 2% > "$case_dir/out" 2>&1
+run_status=$?; sed $'s/\033\\[[0-9;]*m//g' "$case_dir/out" > "$case_dir/out.txt"
+begin "assert-number by hand"
+status_is 0; has out.txt "assertNumber: Steps: read 7900, expected 8000 ±2%"
+verdict
+
+# The platform from the config, as every command that reads the screen takes it.
+dev_case num-cli-config
+screen "$case_dir/adb/dump-1.xml" "$(sroot "$N_STATS")"
+printf '%s' '{"platform":"android","variants":{"app":{"platform":"android","package":"com.example"}}}' > "$case_dir/cfg.json"
+env -u ANDROID_SDK_ROOT -u YUKTI_VARIANT -u YUKTI_PLATFORM ANDROID_HOME="$ROOT/tests/fake-sdk" YUKTI_CONFIG="$case_dir/cfg.json" YUKTI_HELPER=0 \
+  FAKE_ADB_DIR="$case_dir/adb" TMPDIR="$case_dir/tmp" "$YUKTI" assert-number Steps equals 8000 2% > "$case_dir/out" 2>&1
+run_status=$?; sed $'s/\033\\[[0-9;]*m//g' "$case_dir/out" > "$case_dir/out.txt"
+begin "assert-number by hand: the platform comes from the config when YUKTI_PLATFORM is not set"
+status_is 0; fake_used; has out.txt "assertNumber: Steps: read 7900, expected 8000 ±2%"
+verdict
+
+dev_case num-cli-bad
+env -u ANDROID_SDK_ROOT -u YUKTI_VARIANT -u YUKTI_CONFIG ANDROID_HOME="$ROOT/tests/fake-sdk" YUKTI_PLATFORM=android YUKTI_HELPER=0 \
+  FAKE_ADB_DIR="$case_dir/adb" TMPDIR="$case_dir/tmp" "$YUKTI" assert-number Steps about 8000 > "$case_dir/out" 2>&1
+run_status=$?; sed $'s/\033\\[[0-9;]*m//g' "$case_dir/out" > "$case_dir/out.txt"
+begin "assert-number by hand: a comparison it cannot read stops before the screen is read"
+status_is 1; has out.txt "assertNumber: 'about 8000' is not a comparison"
+[ ! -s "$case_dir/adb/log" ] || no "the fake adb was called"
+verdict
+
+while IFS='|' read -r n args words; do
+  dev_case "num-cli-refused-$n"
+  env -u ANDROID_SDK_ROOT -u YUKTI_VARIANT -u YUKTI_CONFIG ANDROID_HOME="$ROOT/tests/fake-sdk" YUKTI_PLATFORM=android YUKTI_HELPER=0 \
+    FAKE_ADB_DIR="$case_dir/adb" TMPDIR="$case_dir/tmp" "$YUKTI" assert-number Steps $args > "$case_dir/out" 2>&1
+  run_status=$?; sed $'s/\033\\[[0-9;]*m//g' "$case_dir/out" > "$case_dir/out.txt"
+  begin "assert-number by hand refuses $n"
+  status_is 1; has out.txt "$words"; lacks out.txt "Traceback"
+  [ ! -s "$case_dir/adb/log" ] || no "the fake adb was called"
+  verdict
+done <<'CASES'
+a huge number|equals 1e1000000 5|'equals 1e1000000 5' is not a comparison
+a tolerance on lessThan|lessThan 9000 1|'lessThan 9000 1' is not a comparison - a tolerance goes with equals
+digits of another script|equals 5 ٣|'equals 5 ٣' is not a comparison
+between reversed|between 9 1|'between 9 1' is not a comparison - the lowest number comes first
+CASES
+
+# iOS: the same words, the number read in AXLabel or AXValue - written from
+# the idb output the other iOS cases use, not run on a simulator (#87).
+# inum <label> <value> <x,y,w,h> - a text element.
+inum(){ printf '{"type":"StaticText","role_description":"text","AXLabel":"%s","AXValue":"%s","frame":{"x":%s,"y":%s,"width":%s,"height":%s}}' "$1" "$2" $(printf '%s' "$3" | tr , ' '); }
+ios_case ios-num
+tree "$case_dir/idb/desc-1.json" "$IAPP" "$(inum 'Steps' '' 20,100,360,40)" "$(inum 'Steps 7,900' '' 20,200,360,40)" \
+  "$(inum '' 'Progress 150%' 20,300,360,40)" "$(inum 'Floors' '' 20,400,360,40)"
+flow_file "$case_dir/flow.json" '{ "do": "assertNumber", "value": "Steps", "equals": 8000, "tolerance": "2%" }' \
+  '{ "do": "assertNumber", "value": "Progress", "op": "lessThan", "number": 200 }' \
+  '{ "do": "assertNumber", "value": "Floors", "op": "lessThan", "number": 200 }'
+run_ios "$case_dir/flow.json"
+begin "assertNumber on iOS: the label or value with the number, and a field with none fails by name"
+status_is 1
+has out.txt "assertNumber: Steps: read 7900, expected 8000 ±2% - the element reads 'Steps 7,900'"
+has out.txt "assertNumber: Progress: read 150, expected less than 200 - the element reads 'Progress 150%'"
+has out.txt "assertNumber FAILED: 'Floors' is on the screen with no number beside it - the element reads 'Floors'"
+verdict
+
+ios_case ios-num-fail
+tree "$case_dir/idb/desc-1.json" "$IAPP" "$(inum 'Weight 301 kg' '' 20,100,360,40)"
+flow_file "$case_dir/flow.json" '{ "do": "assertNumber", "value": "Weight", "between": [30, 300] }'
+run_ios "$case_dir/flow.json"
+begin "assertNumber on iOS: out of range, with the number read"
+status_is 1; has out.txt "assertNumber FAILED: Weight: read 301, expected between 30 and 300"
+verdict
+
+# iOS, the same keys: "index", "in" by accessibility identifier, and the
+# number in AXValue while the words are in AXLabel, named in the failure.
+# inbox <id> <x,y,w,h> - an element with an identifier and no text.
+inbox(){ printf '{"type":"Other","role_description":"group","AXUniqueId":"%s","AXLabel":"","frame":{"x":%s,"y":%s,"width":%s,"height":%s}}' "$1" $(printf '%s' "$2" | tr , ' '); }
+ios_case ios-num-keys
+tree "$case_dir/idb/desc-1.json" "$IAPP" "$(inbox card-a 0,80,402,100)" "$(inum 'Score 10' '' 20,100,360,40)" \
+  "$(inbox card-b 0,280,402,100)" "$(inum 'Score 20' '' 20,300,360,40)" "$(inum 'Steps' '2,848' 20,500,360,40)"
+flow_file "$case_dir/flow.json" '{ "do": "assertNumber", "value": "Score", "in": "card-b", "equals": 20 }' \
+  '{ "do": "assertNumber", "value": "Score", "index": 0, "equals": 10 }' \
+  '{ "do": "assertNumber", "value": "Steps", "equals": 2848 }'
+run_ios "$case_dir/flow.json"
+begin "assertNumber on iOS: in and index, and the number in AXValue named when the words are in AXLabel"
+status_is 1
+has out.txt "assertNumber: Score: read 20, expected 20 - the element reads 'Score 20'"
+has out.txt "assertNumber: Score: read 10, expected 10 - the element reads 'Score 10'"
+has out.txt "assertNumber FAILED: 'Steps' is on the screen with no number beside it - the element reads 'Steps' - its value reads '2,848', a number apart from the words, which this step does not read"
+verdict
+
+new_case num-check
+flow_file "$case_dir/flow.json" '{ "do": "assertNumber", "value": "Progress", "op": "lessThan", "number": 200 }' \
+  '{ "do": "assertNumber", "value": "Steps", "equals": 8000, "tolerance": "2%" }' \
+  '{ "do": "assertNumber", "value": "Steps", "equals": 8000, "tolerance": 5 }' \
+  '{ "do": "assertNumber", "value": "Weight", "between": [30, 300] }' \
+  '{ "do": "assertNumber", "value": "Weight", "between": ["${YUKTI_TEST_LOW}", "300"], "in": "card", "index": "1" }' \
+  '{ "do": "assertNumber", "value": "Steps", "op": "equals", "number": 8000, "tolerance": 5 }'
+expect "check: the four shapes of assertNumber build, op equals with a tolerance, a variable and in/index too" 0 " - 6 steps" \
+  env YUKTI_TEST_LOW=30 "$YUKTI" flow --check "$case_dir/flow.json"
+
+# Refused while the flow is read, before anything runs: each line is the step,
+# then the words.
+while IFS='|' read -r n stp words; do
+  new_case "num-check-$n"
+  flow_file "$case_dir/flow.json" "$stp"
+  expect "check: assertNumber refuses $n" 1 "$words" check "$case_dir/flow.json"
+done <<'CASES'
+no comparison|{ "do": "assertNumber", "value": "Steps" }|assertNumber needs a comparison - "op" (lessThan, greaterThan or equals) with "number"
+two shapes|{ "do": "assertNumber", "value": "Steps", "equals": 8000, "between": [1, 9] }|"equals" and "between" do not go together - assertNumber takes one comparison
+op and between|{ "do": "assertNumber", "value": "Steps", "op": "lessThan", "number": 9, "between": [1, 9] }|"op" and "between" do not go together
+unknown op|{ "do": "assertNumber", "value": "Steps", "op": "atMost", "number": 9 }|"op" is "atMost" - use lessThan, greaterThan or equals
+op without number|{ "do": "assertNumber", "value": "Steps", "op": "lessThan" }|"op" and "number" go together
+number without op|{ "do": "assertNumber", "value": "Steps", "number": 9 }|"op" and "number" go together
+number with equals|{ "do": "assertNumber", "value": "Steps", "equals": 9, "number": 9 }|"number" goes with "op" - "equals" carries its own number
+between of one|{ "do": "assertNumber", "value": "Steps", "between": [30] }|"between" is a list of two numbers
+between not a list|{ "do": "assertNumber", "value": "Steps", "between": "30-300" }|"between" is a list of two numbers
+between not numbers|{ "do": "assertNumber", "value": "Steps", "between": [30, "lots"] }|"between" is 'lots' - it has to be a number
+between reversed|{ "do": "assertNumber", "value": "Steps", "between": [300, 30] }|"between" is [300, 30] - the lowest number comes first
+number a word|{ "do": "assertNumber", "value": "Steps", "op": "lessThan", "number": "ten" }|"number" is 'ten' - it has to be a number
+number a boolean|{ "do": "assertNumber", "value": "Steps", "equals": true }|"equals" is true - it has to be a number
+tolerance a word|{ "do": "assertNumber", "value": "Steps", "equals": 8000, "tolerance": "2 pct" }|"tolerance" is '2 pct' - a number (5: as far as 5 either way of the expected one) or a share
+tolerance below 0|{ "do": "assertNumber", "value": "Steps", "equals": 8000, "tolerance": -5 }|"tolerance" is -5 - it cannot be below 0
+share below 0|{ "do": "assertNumber", "value": "Steps", "equals": 8000, "tolerance": "-2%" }|"tolerance" is -2% - it cannot be below 0
+tolerance with op|{ "do": "assertNumber", "value": "Steps", "op": "lessThan", "number": 9, "tolerance": 1 }|"tolerance" goes with "equals"
+tolerance with between|{ "do": "assertNumber", "value": "Steps", "between": [1, 9], "tolerance": 1 }|"tolerance" goes with "equals"
+a match|{ "do": "assertNumber", "value": "Steps", "equals": 9, "match": "contains" }|step 1 'assertNumber' does not take a "match"
+a count|{ "do": "assertNumber", "value": "Steps", "equals": 9, "count": 2 }|step 'assertNumber' does not take "count" - only assertCount and assertCountId do
+equals elsewhere|{ "do": "assertText", "value": "Steps", "equals": 9 }|step 'assertText' does not take "equals" - only assertNumber does
+a timeout|{ "do": "assertNumber", "value": "Steps", "equals": 9, "timeout": 5 }|step 'assertNumber' does not take "timeout", "x" or "y" - it reads the screen once
+a point|{ "do": "assertNumber", "value": "Steps", "equals": 9, "x": 10, "y": 10 }|step 'assertNumber' does not take "timeout", "x" or "y"
+an empty timeout|{ "do": "assertNumber", "value": "Steps", "equals": 9, "timeout": "" }|step 'assertNumber' does not take "timeout", "x" or "y"
+too many digits|{ "do": "assertNumber", "value": "Steps", "equals": 100000000000000000000 }|"equals" is 100000000000000000000 - at most 15 digits either side of the point
+long text number|{ "do": "assertNumber", "value": "Steps", "between": [1, "1234567890123456"] }|"between" is '1234567890123456' - it has to be a number, written with a point for a fraction, at most 15 digits either side of it
+CASES
 
 nf="$(not_found)"; [ -z "$nf" ] || { fail=$((fail + 1)); printf 'FAIL after the last case\n     %s\n' "$nf"; }
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
