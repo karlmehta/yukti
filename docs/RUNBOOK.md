@@ -920,7 +920,23 @@ screen: leave a `wait` or a `waitFor` between them.
 `"edges":"clear"` keeps swiping until the element sits a fifth of the band in
 from both ends, and fails naming its position if it never does. A row under a
 sticky bottom bar cannot be moved, and that failure is the point: the tap that
-would follow is the thing the request exists to prevent.
+would follow is the thing the request exists to prevent. At the end of the list
+the band is no longer the measure (#139): the last row of a list that ends low on
+the screen can never reach the clear band, so there the element passes when its
+frame is whole inside the visible part of the list - the list cut at the band and
+at a bar pinned over it - and nothing is drawn over it, and fails naming the edge
+its frame crosses or what lies over it. On Android "drawn over" is read from the
+tree: a node drawn after the outermost list that holds the element (after the
+element, when no list holds it) that can be touched or read and meets the frame, other
+than the parts of the element's own touchable. What the list itself holds is
+not over the element, even when the app lays a title out as the next sibling of
+its header. Limits on Android: a node of the same list drawn over the element
+(a section header that sticks inside the list) is not seen, nor is a bar that
+comes before the list in the tree (as for the band, #225). If the tree cannot
+be read for it, the step passes with `could not read what is over`. On iOS the
+tree is flat, so the element's centre is asked as a tap asks it; a cover off
+the centre passes there, as it does for a tap, and no answer passes with the
+same line.
 
 Those swipes follow the element's position, not the search direction. A row at
 the top edge travels down the screen; nudging it the way the search walked would
@@ -1130,8 +1146,9 @@ swipes go down the middle. Seen and swiped away: `came into view at 540 1879 and
 the swipes took it out of view again` - "not on screen" would be a false reason
 for an element the run had on the screen, which is the class the assertions
 themselves were fixed for. With `"edges":"clear"`, seen but stuck at the end:
-`is at the end of the list and cannot be moved clear of the band edge`, which is
-usually content under a fixed bar.
+`is at the end of the list and cannot be moved clear of the band edge; its frame,
+y 2100..2260, reaches below the visible part of the list, which ends at y 2200 -
+the edge of the list` - the edge is named, not guessed.
 
 One limit, on x. The clear band is a little over half the width, and a sideways
 swipe travels two fifths of the visible list, so on a narrow screen -

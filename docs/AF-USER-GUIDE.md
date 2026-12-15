@@ -412,7 +412,14 @@ bar, where the tap that follows hits the overlay instead of the element.
 ```
 
 `"edges":"clear"` asks for it to end up away from the edges - a fifth of the
-band in from each end - and keeps swiping until it does.
+band in from each end - and keeps swiping until it does. At the end of the list
+the last row cannot move any further: there the step passes when the element is
+whole inside the part of the list on the screen (the list cut at the band and at
+a bar pinned over it), wherever that is on the screen, and nothing is drawn over
+it. On Android that is anything the screen draws over the list on its frame (a
+floating button, a raised tab, a header), not what the list itself holds; on
+iOS the element's centre is asked, as before a tap, so a cover off its centre is
+not seen there.
 
 Which way those swipes go is decided by where the element is, not by the
 direction the search came from. A row at the top edge has to travel down the
@@ -470,7 +477,14 @@ The misses to tell apart:
   the one before. Lost a fourth time, the step fails with this reason.
 - with `"edges":"clear"`, `is at the end of the list and cannot be moved clear of
   the band edge` - the element is there, the list cannot move it any further, and
-  it is still under the edge. Usually that is content hidden under a fixed bar.
+  part of it is outside the part of the list on the screen. The line says which
+  edge it crosses: `the edge of the list` (the list clips the row), `the edge of
+  the band` (the screen's own bars), `the edge of the screen` (sideways) or `a bar
+  pinned over the list`. A frame wholly past the list's own edge adds `the list
+  shows none of it, and swiping did not bring it in` - most often a button of a
+  footer below the list. When the frame is inside but something is drawn over
+  it, the line names that instead: `help-fab is drawn over its frame` on Android,
+  `save is drawn over its centre` on iOS.
 - on Android, `under a bar pinned over its list, and the swipes did not bring it
   above the bar` - the list ended (or the swipes ran out) with the element's
   centre under a footer or a raised tab drawn over the list, where the user does
