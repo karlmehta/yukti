@@ -846,19 +846,31 @@ fails: `under a bar pinned over its list, and the swipes did not bring it above
 the bar`. A bar of any width counts in its own column: the raised middle button
 of a tab bar laid out below the list, which sticks up into its last rows, is one.
 A bar at least half as wide as the list also ends the part of the list a swipe
-starts in. A tap on a point inside a bar (`tapId`, `tapText`, `optionalTapText`,
-`swipeId`, `swipeText`, and dismiss) fails as `covered by <id>`, as on iOS
-(`optionalTapText` and dismiss leave it alone and go on), and `assertId` on an
-element under one fails - when the bar also covers half the element's width: a
-row as wide as the list under a narrow raised tab is still seen. Not seen as a
+starts in. With no element on the screen to go by, the search swipes the list a
+person sees most of (its part inside the band, down to a bar) and never a list
+another list is drawn over: with a bottom sheet open that has a list of its own,
+that is the sheet's list, whatever the height of the sheet, not the strip of
+the page above it. A tap on a point inside a bar (`tapId`, `tapText`,
+`optionalTapText`, `swipeId`, `swipeText`, and dismiss) fails as
+`covered by <id>`, as on iOS (`optionalTapText` and dismiss leave it alone and
+go on), and `assertId` on an element under one fails - when the bar also
+covers half the element's width: a row as wide as the list under a narrow
+raised tab is still seen. Not seen as a
 bar: a footer laid out below the list that does not reach into it, an empty
 shape with nothing drawn in its frame (a fade), a button floating over the list
 with nothing behind it that reaches the list's foot, and a bar raised over the
 list from before it in the tree (z-index). A wide transparent layer at the foot
 of the screen that lets touches through, with a button drawn in it, is read as a
-bar. iOS is unchanged: its tree is flat and does not say what is drawn over
-what; there the hit test of the tap stops the tap. Checked against the fake adb
-and against saved trees of the app (1080x2400); not yet run on a device.
+bar. A bottom sheet with no list of its own leaves the page's list the only
+one: a search for a row not on the screen swipes the part of the page above the
+sheet (on a device that is the sheet's backdrop, and what the touch does to the
+sheet is not measured), or the sheet itself when it starts above the list.
+Nothing in such a sheet scrolls: close the sheet before a search of the page. A
+sheet that starts above the page's list (as tall as the screen) is no bar over
+it, so a row of the page under it reads as on the screen. iOS is unchanged: its
+tree is flat and does not say what is drawn over what; there the hit test of
+the tap stops the tap. Checked against the fake adb and against saved trees of
+the app (1080x2400); not yet run on a device.
 
 On Android an up or down swipe goes down the middle of the screen, from 70% of
 its height to 30% of it (the other way for `up`). It used to be a fixed 400 pixels
