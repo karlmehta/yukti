@@ -864,8 +864,10 @@ of the screen that lets touches through, with a button drawn in it, is read as a
 bar. A bottom sheet with no list of its own leaves the page's list the only
 one: a search for a row not on the screen swipes the part of the page above the
 sheet (on a device that is the sheet's backdrop, and what the touch does to the
-sheet is not measured), or the sheet itself when it starts above the list.
-Nothing in such a sheet scrolls: close the sheet before a search of the page. A
+sheet is not measured). When that part is shorter than 150 px, too short for a
+swipe of 60 px, or the sheet starts above the list, the swipe is drawn on the
+whole list, as before #225, and lands on the sheet. Nothing in such a sheet
+scrolls: close the sheet before a search of the page. A
 sheet that starts above the page's list (as tall as the screen) is no bar over
 it, so a row of the page under it reads as on the screen. iOS is unchanged: its
 tree is flat and does not say what is drawn over what; there the hit test of

@@ -5039,6 +5039,15 @@ under=lambda l: l[4] is not None and any(m[4] is not None and m[4][0]>l[4][1] an
 seen_part=lambda l: max(0,min(l[0][2],W)-max(l[0][0],0))*max(0,min(l[0][3],bot,bot if l[3] is None else l[3])-max(l[0][1],top))
 front=[l for l in lists if not under(l)] or lists
 b,side,rows,cut,_=min(hold,key=lambda l:area(l[0])) if hold else max(front,key=seen_part if android else lambda l:area(l[0]))
+# A bar that leaves too little of the list above it for a swipe is left out of
+# the swipe (#225): a sheet with no list of its own, open over the page, leaves a
+# strip of the page a few pixels high, and the swipes drawn in it were 7 px long,
+# found no row, never saw the list end, and ran to the budget of the search. The
+# floor is the one the search keeps (60 px is no swipe); the usual swipe is 40%
+# of the part, so less than 150 px is too little. Up and down only: across a
+# list the bar shortens the line the finger does not travel. The swipe is then
+# drawn on the whole list, as before, and lands on the sheet.
+if cut is not None and vert and (min(b[3],bot,cut)-max(b[1],top))*40//100<60: cut=None
 # The part of the list that is on the screen, between the bars - a bar pinned
 # over the list (#225) included.
 x1,y1,x2,y2=max(b[0],0),max(b[1],top),min(b[2],W),min(b[3],bot,bot if cut is None else cut)

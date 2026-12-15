@@ -4826,6 +4826,23 @@ begin "pinned bar, a sheet as tall as the screen with a list over a larger page:
 status_is 0; count_is adb/log "input swipe" 1; has adb/log "input swipe 540 1316 540 614"
 verdict
 
+# A sheet with no list of its own over the page (the geometry of a saved tree:
+# the page's list [0,403][1080,2180], the sheet from 422): 19 px of the page are
+# seen above the sheet. Swiped there, the lines were 7 px long, no row was in
+# them, the end of the list was never seen, and the search ran to its budget
+# (116 swipes, 121 s on that tree). Too little to swipe in, the bar is left out
+# of the swipe: the line is drawn on the whole list, as before, and the search
+# sees the list end. The budget is cut to 20 s, so a search that runs to it
+# fails here in 20 s, not 120.
+dev_case pin-sheet-nolist
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(pn page "" android.widget.ScrollView false true '[0,403][1080,2180]' "$(pn "" Breakfast android.widget.TextView false false '[42,600][1038,660]')$(pn "" Lunch android.widget.TextView false false '[42,1100][1038,1160]')$(pn "" Dinner android.widget.TextView false false '[42,1600][1038,1660]')")$(pn sheet "" android.view.ViewGroup false false '[0,422][1080,2400]' "$(pn "" Details android.widget.TextView false false '[42,500][1038,560]')$(pn close Close android.widget.Button true false '[42,2148][1038,2295]')")")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Snack", "timeout": 2 }'
+run_flow "$case_dir/flow.json" YUKTI_SCROLL_BUDGET=20
+begin "pinned bar, a sheet with no list over the page: the search swipes the whole list, sees it end, and fails at once"
+status_is 1; has out.txt "reached the end of the list"; lacks out.txt "still moving after"
+has adb/log "input swipe 540 1630 540 920"; lacks adb/log "input swipe 540 416"
+verdict
+
 
 # ── an element at zero size, and a wait that may end without it (#111, #112) ─
 # The root node comes first: the engine takes the first bounds of a dump as the
