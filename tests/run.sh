@@ -4791,6 +4791,41 @@ begin "pinned bar: tapId on the row under a bar whose button has the same id - t
 status_is 1; has out.txt "'target' at 540,2100 is covered by target - not tapped"; lacks adb/log "input tap"
 verdict
 
+# A bottom sheet open over a page, each with a list of its own (the geometry of
+# a saved tree of a form with its select sheet open, 1080x2400): the page's list
+# [0,245][1080,2400], the sheet from 514 drawn after it, the sheet's list
+# [0,719][1080,2126]. A search for a row not on the screen yet has no element to
+# go by, so it picks the list itself. The sheet is a bar over the page, and the
+# page's frame is the largest: taken by frame, the search swiped the strip of
+# the page above the sheet (540 430 -> 540 323), where on a device the touch
+# lands on the sheet's backdrop. The fake adb gives the next screen after any
+# swipe, so the status alone passes either way: the line of the swipe is what
+# tells. psheet <top> <list bounds> <row> <row> <row> - the sheet with a title, a
+# list of three rows 131 high and a button.
+psheet(){ pn sheet "" android.view.ViewGroup false false "[0,$1][1080,2400]" "$(pn "" Relationship android.widget.TextView false false "[42,$(( $1 + 86 ))][1038,$(( $1 + 146 ))]")$(pn options "" android.widget.ScrollView false true "$2" "$(pn "" "$3" android.widget.TextView false false '[45,986][1035,1117]')$(pn "" "$4" android.widget.TextView false false '[45,1118][1035,1249]')$(pn "" "$5" android.widget.TextView false false '[45,1251][1035,1382]')")$(pn cancel Cancel android.widget.Button true false '[42,2148][1038,2295]')"; }
+PPAGE="$(pn page "" android.widget.ScrollView false true '[0,245][1080,2400]' "$(pn "" Name android.widget.TextView false false '[42,400][1038,460]')$(pn "" Address android.widget.TextView false false '[42,1700][1038,1760]')")"
+dev_case pin-sheet-list
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$PPAGE$(psheet 514 '[0,719][1080,2126]' Spouse Parent Child)")"
+screen "$case_dir/adb/dump-2.xml" "$(pframe "$PPAGE$(psheet 514 '[0,719][1080,2126]' Parent Child Friend)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Friend" }' '{ "do": "tapText", "value": "Friend" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar, a sheet with a list over the page: the search swipes the sheet's list, not the page above the sheet"
+status_is 0; count_is adb/log "input swipe" 1; has adb/log "input swipe 540 1316 540 796"; has adb/log "input tap 540 1316"
+verdict
+
+# A sheet as tall as the screen, with a list of its own, over a page whose list
+# is larger: the sheet starts above the page's list, so it is no bar over it, and
+# the page has more of it seen. A list another list is drawn over is not taken.
+dev_case pin-sheet-tall
+PTALL="$(pn page "" android.widget.ScrollView false true '[0,245][1080,2180]' "$(pn "" Name android.widget.TextView false false '[42,400][1038,460]')$(pn "" Address android.widget.TextView false false '[42,1700][1038,1760]')")"
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$PTALL$(psheet 63 '[0,63][1080,1920]' Spouse Parent Child)")"
+screen "$case_dir/adb/dump-2.xml" "$(pframe "$PTALL$(psheet 63 '[0,63][1080,1920]' Parent Child Friend)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Friend" }'
+run_flow "$case_dir/flow.json"
+begin "pinned bar, a sheet as tall as the screen with a list over a larger page: the search swipes the sheet's list"
+status_is 0; count_is adb/log "input swipe" 1; has adb/log "input swipe 540 1316 540 614"
+verdict
+
 
 # ── an element at zero size, and a wait that may end without it (#111, #112) ─
 # The root node comes first: the engine takes the first bounds of a dump as the

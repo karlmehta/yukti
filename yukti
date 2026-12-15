@@ -4908,7 +4908,9 @@ BAND_SIDE_PCT=7
 # tall scrolls sideways. On iOS the tree does not say what
 # scrolls, only what kind of element it is: scroll views, tables and collections
 # are the lists. When the element was already seen, the list is the smallest one
-# holding it - the one that moves it; otherwise the largest on the screen.
+# holding it - the one that moves it; otherwise, on Android, the one with the
+# most of it seen, never one another list is drawn over (an open sheet with a
+# list of its own, #225), and on iOS the largest on the screen.
 #
 # The rows of the list are its descendants. On Android they are read from the
 # tree itself, so a bar drawn over the list is not one of them: it is a sibling
@@ -4948,7 +4950,7 @@ def ok_size(b):
 if android:
     try: root=ET.fromstring(raw)
     except ET.ParseError: sys.exit(2)   # answered, not a tree
-    pix=pin_index(root)
+    pix=pin_index(root); zpos={id(m):i for i,m in enumerate(pix[0])}
     def box(n):
         m=re.match(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", n.get("bounds") or "")
         return tuple(map(int,m.groups())) if m else None
@@ -4973,8 +4975,9 @@ if android:
             grab=k.get("scrollable")=="true" or "SeekBar" in kc or "svg" in kc.lower()
             text=kc.endswith("TextView") and bool(k.get("text")) and not grab
             rows.append((kb," ".join(lab.split()),grab,text))
-        # A bar pinned over the list (#225) ends its visible part.
-        lists.append((b,side,rows,pin_top(pix,n,top,bot)))
+        # A bar pinned over the list (#225) ends its visible part; the list
+        # spans these positions in the order of the tree.
+        lists.append((b,side,rows,pin_top(pix,n,top,bot),(zpos[id(n)],pix[1][id(n)])))
 else:
     try: els=json.loads(raw)
     except ValueError: sys.exit(2)
@@ -5007,7 +5010,7 @@ else:
             t=kind(k)
             g=is_list(t) or "slider" in t or "adjustable" in t
             rows.append((kb," ".join(lab.split()),g,("statictext" in t or "static text" in t) and bool(lab) and not g))
-        lists.append((b,b[2]-b[0]>b[3]-b[1],rows,None))
+        lists.append((b,b[2]-b[0]>b[3]-b[1],rows,None,None))
 lists=[l for l in lists if l[1]!=vert]
 if not lists and len(sys.argv)>13 and sys.argv[13]=="screen":
     if android:
@@ -5015,14 +5018,27 @@ if not lists and len(sys.argv)>13 and sys.argv[13]=="screen":
     else:
         allr=[(fr(k)," ".join(str(k.get("AXLabel") or k.get("AXValue") or k.get("AXUniqueId") or "").split()),False,False) for k in els]
     allr=[r for r in allr if r[0] and r[0][2]>r[0][0] and r[0][3]>r[0][1]]
-    lists=[((0,0,W,H),not vert,allr,None)]
+    lists=[((0,0,W,H),not vert,allr,None,None)]
 if not lists: sys.exit(0)
 area=lambda b:(b[2]-b[0])*(b[3]-b[1])
 hold=[]
 if len(near)==2:
     nx,ny=int(near[0]),int(near[1])
     hold=[l for l in lists if l[0][0]<=nx<l[0][2] and l[0][1]<=ny<l[0][3]]
-b,side,rows,cut=min(hold,key=lambda l:area(l[0])) if hold else max(lists,key=lambda l:area(l[0]))
+# With no element to go by, the list is the one a person sees most of, among
+# those no other list is drawn over (#225). A list is drawn over when another
+# list comes after it whole in the tree, on Android, and their frames meet in
+# the band: an open bottom sheet with a list of its own over the page - of any
+# height, a sheet as tall as the screen included. What is seen of a list is its
+# frame inside the screen and the band, down to a bar pinned over it: the sheet
+# is such a bar over the page, so the frame alone would take the page and swipe
+# the strip of it above the sheet. iOS, whose tree is flat, keeps the largest
+# frame, as before.
+meet=lambda p,q: min(p[2],q[2])>max(p[0],q[0]) and min(p[3],q[3],bot)>max(p[1],q[1],top)
+under=lambda l: l[4] is not None and any(m[4] is not None and m[4][0]>l[4][1] and meet(l[0],m[0]) for m in lists)
+seen_part=lambda l: max(0,min(l[0][2],W)-max(l[0][0],0))*max(0,min(l[0][3],bot,bot if l[3] is None else l[3])-max(l[0][1],top))
+front=[l for l in lists if not under(l)] or lists
+b,side,rows,cut,_=min(hold,key=lambda l:area(l[0])) if hold else max(front,key=seen_part if android else lambda l:area(l[0]))
 # The part of the list that is on the screen, between the bars - a bar pinned
 # over the list (#225) included.
 x1,y1,x2,y2=max(b[0],0),max(b[1],top),min(b[2],W),min(b[3],bot,bot if cut is None else cut)
@@ -5566,7 +5582,7 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
 # 2018, x2.20". Both are estimates; the trees of the run are what settles it. Positions only, and no labels: a
 # label may be anything the app shows.
 # The list after is the one that held the element where it was: with no element
-# on the screen list_probe would take the largest list, which may be another.
+# on the screen list_probe would take the list seen most of, which may be another.
 # After a blind swipe there was no list (#220): the rows are the labelled
 # elements of the whole screen (list_probe's `screen`), read the same way.
 # To stderr: the search runs inside a command substitution. Called with the tree
