@@ -1005,6 +1005,20 @@ begin "tapText on iOS: a multiline box outranks its caption of the same words"
 status_is 0; has idb/log "ui tap --udid FAKE-UDID 190 220"
 verdict
 
+# A card whose id is the query, and inside it a button whose id begins with the
+# query: the card is what the step names. At 6 for the id itself the button won
+# (5 for a part of its id, 1 clickable, 1 focusable), and a search for the card
+# stopped at its first row with the rest of the card below the screen's edge.
+ios_case ios-taptext-exact-id
+tree "$case_dir/idb/desc-1.json" \
+  '{"type":"Other","role_description":"group","AXLabel":null,"AXValue":null,"AXUniqueId":"card","frame":{"x":0,"y":400,"width":400,"height":300}}' \
+  '{"type":"Button","role_description":"button","AXLabel":"Refresh","AXValue":null,"AXUniqueId":"card-source","frame":{"x":20,"y":420,"width":360,"height":20}}'
+flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "card" }'
+run_ios "$case_dir/flow.json"
+begin "tapText on iOS: the id that is the query exactly outranks a button whose id begins with it"
+status_is 0; has idb/log "ui tap --udid FAKE-UDID 200 550"; lacks idb/log "ui tap --udid FAKE-UDID 200 430"
+verdict
+
 # hideKeyboard on Android (#151). Back goes first while the input method says
 # the keyboard is up: the IME takes it. Escape reaches the window, and a dialog
 # around the field (the fake's "modal") takes it as Back and closes.
@@ -4615,6 +4629,30 @@ flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target", "edges
 run_flow "$case_dir/flow.json"
 begin "pinned bar: with edges clear and no bar, 1500 is clear as before - 0 swipes"
 status_is 0; lacks adb/log "input swipe"
+verdict
+
+# The id that is the query exactly outranks a clickable child whose id begins
+# with it. The card stands from 1660 to 2180 at the end of the list, with a
+# raised tab over its lower part; its first row is clickable and its id begins
+# with the card's. The row's centre (1710) is clear, the card's (1920) is not:
+# the clear band of this screen ends at 1878.
+# At 6 for the card's own id the row won (5 + 1 + 1), the search stopped at it
+# with 0 swipes and the rest of the card stayed under the tab bar.
+PCARD='<node index="0" text="" resource-id="com.example:id/list" class="android.widget.ScrollView" package="com.example" content-desc="" scrollable="true" bounds="[0,200][1080,2180]"><node index="0" text="" resource-id="com.example:id/card" class="android.view.ViewGroup" package="com.example" content-desc="" clickable="false" focusable="false" scrollable="false" bounds="[0,1660][1080,2180]"><node index="0" text="" resource-id="com.example:id/card-source" class="android.view.ViewGroup" package="com.example" content-desc="Refresh" clickable="true" focusable="true" scrollable="false" bounds="[0,1680][1080,1740]" /></node></node>'
+dev_case exact-id-card
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$PCARD$PTABS")"
+flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "card" }'
+run_flow "$case_dir/flow.json"
+begin "tapText: the id that is the query exactly outranks a clickable child whose id begins with it"
+status_is 0; has adb/log "input tap 540 1920"; lacks adb/log "input tap 540 1710"
+verdict
+
+dev_case exact-id-card-clear
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$PCARD$PTABS")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "card", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "scrollToText with edges clear: the card named by its id is searched, not its first row - not clear, swiped"
+status_is 1; has out.txt "'card' is at the end of the list and cannot be moved clear"; has out.txt "it is at 540 1920"
 verdict
 
 # The helper's tree is read the same way.

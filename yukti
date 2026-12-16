@@ -937,7 +937,13 @@ for m in re.finditer(r"<node\b[^>]*>", xml):
     else:
         if not (q and (q in rid_seg or q in text or q in desc)): continue
         score=0
-        if q==rid_seg: score+=6
+        # The id that is the query exactly outranks every other node: 20 is more
+        # than any sum of the rest (5 + 4 + 3 + 1 + 1, the iOS path adds 2 for
+        # the centre on the screen). At 6 a clickable child whose id only begins
+        # with the query won over the element itself (5 + 1 + 1 = 7): a search
+        # for a card stopped at its first row, and the rest of the card stayed
+        # under the tab bar. The iOS path scores the same.
+        if q==rid_seg: score+=20
         elif q in rid_seg: score+=5
         if q==text or q==desc: score+=4
         elif q in text or q in desc: score+=2
@@ -2449,7 +2455,7 @@ for e in els:
     elif not (q and (q in ident or q in label or q in value or q in title)): continue
     score=0
     if mode=="label": pass   # an id earns nothing here (#230)
-    elif q==ident: score+=6
+    elif q==ident: score+=20   # the id exactly outranks the rest, as on Android
     elif q in ident: score+=5
     if mode=="label" or q in (label,value,title): score+=4   # label: all equal, as on Android
     elif q in label or q in value or q in title: score+=2
