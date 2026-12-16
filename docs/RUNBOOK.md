@@ -193,7 +193,7 @@ Flows are JSON in `flows/`. Steps: `wait`, `waitFor`, `waitForId` (one id, or a 
 `tap {x,y}`, `tapText`, `optionalTapText`, `tapId`, `type`, `clearText {x,y}`,
 `clearTextId`, `pressKey`, `hideKeyboard`, `scroll`, `swipe {x,y,toX,toY}`, `scrollToText`, `scrollToId`,
 `dismiss`, `assertText`, `assertId`, `assertBox`, `assertBoxId`, `assertCount`,
-`assertCountId`, `swipeId`, `swipeText`, `launch`,
+`assertCountId`, `assertNumber`, `swipeId`, `swipeText`, `launch`,
 `stopApp`, `clearState`, `background`, `foreground`, `relaunch`, `fixture`, `include`. Recorded coordinates are
 **points**
 (iPhone 16 Pro = 402×874), scaled to the screen the run is on; a coordinate may
@@ -246,8 +246,8 @@ accessibility identifier on iOS. When it is not there the step says `no element 
 the words of `tapId`, with `(named by "in")` in the words so the miss is not read as the
 target's, and with the frame when the element is in the tree at zero size or outside the
 screen; when it is there without the text, `not in the element
-with id`. `assertText`, `assertNotText`, `waitFor`, `assertCount` and
-`assertCountId` take the key; `waitFor`
+with id`. `assertText`, `assertNotText`, `waitFor`, `assertCount`,
+`assertCountId` and `assertNumber` take the key; `waitFor`
 keeps polling while the element is missing and while it is there without the
 text. `assertNotText` with `"in"` fails
 when the element is missing, since nothing can be absent from what is not on
@@ -544,6 +544,88 @@ three cards can arrive as one; that difference is #88, and until it is settled
 a count on iOS is the count of what the accessibility tree reports. The iOS
 half of both keys is written from the code and run against the fake `idb` only.
 
+### A number on the screen: `assertNumber`
+
+`assertText` compares strings, so it can say that a label reads `212%` and
+cannot say that whatever it reads is below 200. `assertNumber` (#50) finds the
+words in `"value"`, reads the number next to them and compares it, in one of
+three shapes:
+
+```json
+{"do":"assertNumber","value":"Progress","op":"lessThan","number":200},
+{"do":"assertNumber","value":"Steps","equals":8000,"tolerance":"2%"},
+{"do":"assertNumber","value":"Steps","equals":8000,"tolerance":5},
+{"do":"assertNumber","value":"Weight","between":[30,300]}
+```
+
+`"op"` is `lessThan`, `greaterThan` or `equals`, with `"number"`. `"equals"`
+takes an optional `"tolerance"`: a number is how far the value read may be
+either way, a share written `"2%"` is that share of the expected number, and
+the edge is included; `"op":"equals"` takes it too. The ends of `"between"` are
+included. A number in the flow is a JSON number or text that holds one, so a
+variable can fill it, with at most 15 digits either side of the point.
+
+The element is found as `assertText` with `"match":"contains"` finds it - the
+words anywhere in the text or description on Android, the `AXLabel`, `AXValue`
+or title on iOS - and the number is read in the field the words were found in.
+An element whose field has a number beside the words wins over an earlier one
+without: a heading `Steps` does not stand in for the row `Steps 2,848` under it.
+The words are taken where they first stand in the field, in any case. The
+number read is the one nearest them - the last before them or the first after
+them, whichever is closer, the one after on a tie - and never one inside the
+words; spaces, a colon or an equals sign right after the words count as part
+of them. On `Rate 72, Steps 2,848` the step for `Steps` reads 2848, not 72; on
+`Min: 60 Max: 180` the step for `Max` reads 180; and `"value":"Day 3"` on
+`Day 3: 2,848 steps` reads 2848. Words that end in a colon or an equals sign
+are a label - in the field or in the value, `"Rate"` and `"Rate:"` alike - and
+its number is read only after it, up to the next colon or equals sign:
+`Rate: -- Steps: 2,848` has no number for `Rate`, rather than the 2848 of
+`Steps`. A label written without a colon is not told from text, so
+`Rate -- Steps 2,848` reads 2848 for `Rate`. Other separators - a dash, a point, an arrow - are not part of
+the words, and a number before them may be nearer. One routine reads it on both
+platforms:
+
+- a no-break space, a narrow no-break space, a thin space or an apostrophe
+  between groups of three digits groups thousands: `2 848` written with a
+  no-break space, `1'234`; an ordinary space does not, so `3 100 kg` is 3;
+- with a comma and a point in one number, the last of them is the decimal mark:
+  `1,234.5`, `1.234,5`; one of them between every group of three digits groups
+  thousands: `1,234,567`; commas between groups of two that end in three are the
+  Indian grouping: `12,34,567`;
+- a lone comma after one to three digits that do not start with 0, and before
+  exactly three digits, groups thousands (`1,234`), anywhere else it is the
+  decimal comma (`12,5`, `0,125`, `1000,500`); a lone point is always the
+  decimal point (`1.4 mi`) - so `1.234` on a screen that writes thousands with
+  a point reads 1.234, and the line says so; a point with nothing before it
+  but the start, a space or a sign that is not a letter, a digit or another
+  point starts a fraction (`.5` is 0.5, but `No.5` and `in...5` are 5);
+- what follows the number is not part of it: `60 km/h` is 60, `212%` is 212,
+  `12/20` is 12; a minus right before the number is its sign, unless a letter
+  or a digit stands before the minus (`-3` is minus three, `A-7` is 7); a dash,
+  a minus with a space after it and brackets do not make a number negative;
+- only the digits 0-9 are read.
+
+The number read is in the line whichever way the step ends: `Steps: read 7900,
+expected 8000 ±2% - the element reads 'Steps 7,900'`, and a failure carries it
+into the JUnit file. A field with no number beside the words fails by name,
+`'Steps' is on the screen with no number beside it`, not as a number out of
+range.
+
+The number has to be in the same field as the words. Two layouts are not read
+and fail that way: the words in one field of an element and the number in
+another - `AXLabel` `Steps` and `AXValue` `2,848` on iOS, the usual shape of a
+gauge or a progress bar, or the text and the description on Android - and the
+words and the number as two elements side by side. The first names the other
+field in the failure (`its value reads '2,848'`); the second needs the number
+found by its own id, which this step does not do yet.
+
+The step takes `"index"` and `"in"` as `assertText` does, and refuses
+`"timeout"`, `"x"` and `"y"`: it reads the screen once, as it is. It does not
+scroll, does not wait for the number to change, and does not carry a number from one
+step to another - comparing a figure on one screen with one on the next is a
+language of its own and not part of the step. The iOS half is written from the
+code and run against the fake `idb` only.
+
 Discover labels/coords for a screen:
 ```bash
 ~/yukti/yukti ui | python3 -m json.tool | less      # accessibility tree
@@ -558,13 +640,13 @@ inside a verb could stop a run - `adb` refusing a tap, a launch of a package
 that is not installed, a `clearText` on a dead device all reported PASS, and the
 JUnit file said `failures="0"`.
 
-Twenty-three more ways a flow stops, the first four of them typos that used to pass:
+Twenty-four more ways a flow stops, the first four of them typos that used to pass:
 
 - a step name the runner does not know;
 - a `"match"` value that is neither `exact` nor `contains`;
 - a `"match"` key on a step that does not take one;
 - an `"in"` key on a step other than `assertText`, `assertNotText`, `waitFor`,
-  `tapText`, `assertCount` and `assertCountId`, or one that is empty;
+  `tapText`, `assertCount`, `assertCountId` and `assertNumber`, or one that is empty;
 - an `"inIndex"` or `"inAny"` without `"in"`, `"inIndex"` with `"inAny": true`, an `"inIndex"`
   that is not a whole number from 0, an `"inAny"` that is not true or false, and
   `"index"` with `"inAny": true`;
@@ -575,6 +657,13 @@ Twenty-three more ways a flow stops, the first four of them typos that used to p
 - an `"op"` or a `"count"` on a step other than `assertCount` and
   `assertCountId`, one of the two missing there, an op other than `atLeast`,
   `exact` or `atMost`, a count that is not a whole number from 0, or `atLeast` 0;
+- an `assertNumber` with no comparison or with two, an `"op"` other than
+  `lessThan`, `greaterThan` or `equals` or one without `"number"`, a
+  `"between"` that is not two numbers lowest first, a number with more than 15
+  digits either side of the point, a `"tolerance"` that is neither a number nor
+  a share like `"2%"`, is below 0 or goes with anything but `equals`, a
+  `"timeout"`, `"x"` or `"y"` on it, and `"number"`, `"equals"`,
+  `"tolerance"` or `"between"` on any other step;
 - a `wait` whose value is not a number - `sleep` refuses it;
 - a `"value"` on a `hideKeyboard`, which has nothing to read one with;
 - a `pressKey` naming a key the tool does not have;
