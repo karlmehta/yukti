@@ -1098,6 +1098,10 @@ run_flow "$case_dir/flow.json"
 begin "hideKeyboard on Android: a keyboard that comes up after the first question for a focused field is waited for and closed"
 status_is 0; fake_used
 has out.txt "hideKeyboard: the keyboard came up for the focused field 'answer'"
+# Two pauses while it is down, and 0.5 s more once it is reported up, before
+# Back: "shown" can come before the keyboard is drawn.
+n="$(sed -n '1,/the keyboard came up/p' "$case_dir/out.txt" | grep -c 'pause keyboard')"
+[ "$n" -eq 3 ] || no "$n keyboard pauses before Back, wanted 3 (two waiting, one once it is up)"
 has out.txt "hideKeyboard: keyboard closed"
 has adb/log "shell input keyevent 4"; lacks adb/log "keyevent 111"
 verdict
