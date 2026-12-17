@@ -937,8 +937,16 @@ for m in re.finditer(r"<node\b[^>]*>", xml):
     else:
         if not (q and (q in rid_seg or q in text or q in desc)): continue
         score=0
+        # An id that only contains the query earns 5 when the label has the
+        # words too or the node is a text field, else 3. At 5 either way a clickable child whose id begins
+        # with the query won over the element whose id is the query (5 + 1 + 1
+        # against 6): a search for a card stopped at its first row, and the rest
+        # of the card stayed under the tab bar (#243). The exact id keeps its 6,
+        # so a label that is the query still beats a container named the same:
+        # a tab "tab-home" labelled Home has 5 + 4 + 1 + 1 against 6 for a
+        # screen whose id is "home". The iOS path scores the same.
         if q==rid_seg: score+=6
-        elif q in rid_seg: score+=5
+        elif q in rid_seg: score+=5 if (editable or q in text or q in desc) else 3
         if q==text or q==desc: score+=4
         elif q in text or q in desc: score+=2
         if editable: score+=3
@@ -2450,7 +2458,7 @@ for e in els:
     score=0
     if mode=="label": pass   # an id earns nothing here (#230)
     elif q==ident: score+=6
-    elif q in ident: score+=5
+    elif q in ident: score+=5 if (editable or q in label or q in value or q in title) else 3   # a part of an id alone: 3, a field keeps 5, as on Android (#243)
     if mode=="label" or q in (label,value,title): score+=4   # label: all equal, as on Android
     elif q in label or q in value or q in title: score+=2
     if editable: score+=3

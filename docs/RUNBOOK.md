@@ -334,6 +334,12 @@ which takes only the whole words. What `scrollToText` does on a miss is
 new, and it is below. Naming a button is not a statement about its
 capitalisation; asserting one is.
 
+An id that only contains the query ranks below the element whose id is the
+query, unless its label has the words too or it is a text field (#243): a card named by its id is the
+card, not the clickable first row whose id begins with the card's. A label that
+is the query still beats a container whose id is the query - the Home tab, not
+a screen with the id `home`.
+
 When two candidates rank the same and one lies inside the other, the innermost one
 wins. A dialog can carry the label of its own button on the whole window, and
 the window used to take the tap: the middle of the screen was pressed, the
@@ -492,7 +498,8 @@ a tree, idb a flat list in traversal order. What is counted is what the step
 would have chosen from: the matches that rank equally best, on the screen, of
 real size, and inside the `"in"` element when the step has one. For `tapText`
 the rank is the one it always had - an exact label over a partial one, a field
-or a button over a plain caption - so a caption next to a button is not counted
+or a button over a plain caption, an exact id over an id that only contains the
+query (#243) - so a caption next to a button is not counted
 next to it; the miss says how many matched less closely and were left out. A
 match that holds another match within it is the frame around that control and
 is not counted, and two matches with the same box count once: a React Native

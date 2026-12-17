@@ -1005,6 +1005,47 @@ begin "tapText on iOS: a multiline box outranks its caption of the same words"
 status_is 0; has idb/log "ui tap --udid FAKE-UDID 190 220"
 verdict
 
+# A card whose id is the query, and inside it a button whose id begins with the
+# query: the card is what the step names. At 6 for the id itself the button won
+# (5 for a part of its id, 1 clickable, 1 focusable), and a search for the card
+# stopped at its first row with the rest of the card below the screen's edge.
+ios_case ios-taptext-exact-id
+tree "$case_dir/idb/desc-1.json" \
+  '{"type":"Other","role_description":"group","AXLabel":null,"AXValue":null,"AXUniqueId":"card","frame":{"x":0,"y":400,"width":400,"height":300}}' \
+  '{"type":"Button","role_description":"button","AXLabel":"Refresh","AXValue":null,"AXUniqueId":"card-source","frame":{"x":20,"y":420,"width":360,"height":20}}'
+flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "card" }'
+run_ios "$case_dir/flow.json"
+begin "tapText on iOS: the id that is the query exactly outranks a button whose id begins with it"
+status_is 0; has idb/log "ui tap --udid FAKE-UDID 200 550"; lacks idb/log "ui tap --udid FAKE-UDID 200 430"
+verdict
+
+# The exact id is no trump over what is on the screen: a visible Save, and an
+# element whose id is "save" below the screen's edge. The visible one is
+# tapped, as before #243 (with 20 for the exact id the tap went off the screen
+# and the optional step said it had tapped).
+ios_case ios-optional-exact-id-offscreen
+tree "$case_dir/idb/desc-1.json" '{"type":"Application","AXUniqueId":"","AXLabel":"App","traits":["None"],"frame":{"x":0,"y":0,"width":402,"height":874}}' \
+  '{"type":"Button","role_description":"button","AXLabel":"Save","AXValue":null,"AXUniqueId":"save-button","frame":{"x":100,"y":400,"width":200,"height":40}}' \
+  '{"type":"Other","role_description":"group","AXLabel":null,"AXValue":null,"AXUniqueId":"save","frame":{"x":0,"y":1200,"width":400,"height":100}}'
+flow_file "$case_dir/flow.json" '{ "do": "optionalTapText", "value": "Save" }'
+run_ios "$case_dir/flow.json"
+begin "optionalTapText on iOS: a visible label beats an id that is the query exactly but lies off the screen"
+status_is 0; has idb/log "ui tap --udid FAKE-UDID 200 420"; lacks idb/log "ui tap --udid FAKE-UDID 200 1250"
+verdict
+
+# A text field whose id holds the query keeps its rank: the field email-input,
+# filled in, against a button email-save labelled "Save email". The field is
+# tapped, as before #243 (an empty field won by its hint, a filled one lost).
+ios_case ios-taptext-field-over-button
+tree "$case_dir/idb/desc-1.json" '{"type":"Application","AXUniqueId":"","AXLabel":"App","traits":["None"],"frame":{"x":0,"y":0,"width":402,"height":874}}' \
+  '{"type":"TextField","role_description":"text field","AXLabel":"","AXValue":"ada@example.com","AXUniqueId":"email-input","frame":{"x":40,"y":200,"width":300,"height":40}}' \
+  '{"type":"Button","role_description":"button","AXLabel":"Save email","AXValue":null,"AXUniqueId":"email-save","frame":{"x":100,"y":400,"width":200,"height":40}}'
+flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "email" }'
+run_ios "$case_dir/flow.json"
+begin "tapText on iOS: a text field whose id holds the query beats a button whose label holds it"
+status_is 0; has idb/log "ui tap --udid FAKE-UDID 190 220"; lacks idb/log "ui tap --udid FAKE-UDID 200 420"
+verdict
+
 # hideKeyboard on Android (#151). Back goes first while the input method says
 # the keyboard is up: the IME takes it. Escape reaches the window, and a dialog
 # around the field (the fake's "modal") takes it as Back and closes.
@@ -4675,6 +4716,51 @@ flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target", "edges
 run_flow "$case_dir/flow.json"
 begin "pinned bar: with edges clear and no bar, 1500 is clear as before - 0 swipes"
 status_is 0; lacks adb/log "input swipe"
+verdict
+
+# The id that is the query exactly outranks a clickable child whose id begins
+# with it. The card stands from 1660 to 2180 at the end of the list, with a
+# raised tab over its lower part; its first row is clickable and its id begins
+# with the card's. The row's centre (1710) is clear, the card's (1920) is not:
+# the clear band of this screen ends at 1878.
+# At 6 for the card's own id the row won (5 + 1 + 1), the search stopped at it
+# with 0 swipes and the rest of the card stayed under the tab bar.
+PCARD='<node index="0" text="" resource-id="com.example:id/list" class="android.widget.ScrollView" package="com.example" content-desc="" scrollable="true" bounds="[0,200][1080,2180]"><node index="0" text="" resource-id="com.example:id/card" class="android.view.ViewGroup" package="com.example" content-desc="" clickable="false" focusable="false" scrollable="false" bounds="[0,1660][1080,2180]"><node index="0" text="" resource-id="com.example:id/card-source" class="android.view.ViewGroup" package="com.example" content-desc="Refresh" clickable="true" focusable="true" scrollable="false" bounds="[0,1680][1080,1740]" /></node></node>'
+dev_case exact-id-card
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$PCARD$PTABS")"
+flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "card" }'
+run_flow "$case_dir/flow.json"
+begin "tapText: the id that is the query exactly outranks a clickable child whose id begins with it"
+status_is 0; has adb/log "input tap 540 1920"; lacks adb/log "input tap 540 1710"
+verdict
+
+dev_case exact-id-card-clear
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$PCARD$PTABS")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "card", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "scrollToText with edges clear: the card named by its id is searched, not its first row - not clear, swiped"
+status_is 1; has out.txt "'card' is at the end of the list and cannot be moved clear"; has out.txt "it is at 540 1920"
+verdict
+
+# A label that is the query still beats a container whose id is the query: the
+# Home tab inside a screen with id "home". With 20 for the exact id the tap went
+# to the middle of the screen and the step passed.
+dev_case exact-id-label-wins
+screen "$case_dir/adb/dump-1.xml" '<node index="0" text="" resource-id="com.example:id/home" class="android.view.ViewGroup" package="com.example" content-desc="" clickable="false" focusable="false" scrollable="false" bounds="[0,200][1080,2400]"><node index="0" text="Home" resource-id="com.example:id/tab-home" class="android.widget.Button" package="com.example" content-desc="" clickable="true" focusable="true" scrollable="false" bounds="[0,2210][432,2390]" /></node>'
+flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "Home" }'
+run_flow "$case_dir/flow.json"
+begin "tapText: the tab labelled Home beats the screen whose id is home"
+status_is 0; has adb/log "input tap 216 2300"; lacks adb/log "input tap 540 1300"
+verdict
+
+# A text field whose id holds the query keeps its rank against a button whose
+# label holds it, filled in or not, as before #243.
+dev_case field-over-button
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(node EditText email-input ada@example.com)$(node Button email-save 'Save email')")"
+flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "email" }'
+run_flow "$case_dir/flow.json"
+begin "tapText: a text field whose id holds the query beats a button whose label holds it"
+status_is 0; has adb/log "input tap 540 1280"; lacks adb/log "input tap 540 1560"
 verdict
 
 # The helper's tree is read the same way.
