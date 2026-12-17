@@ -2005,9 +2005,15 @@ the engine: `{"do":"tapText","value":"Skip","when":{"visible":"Skip"}}`.
 
 ## CI (every PR)
 
-Copy `examples/ci/yukti-qa.yml` into the app repo's `.github/workflows/`, add
-`TEST_EMAIL` / `TEST_PASSWORD` repo secrets, and each PR gets pass/fail + a
-screenshots/video artifact. Add the `prod` variant to the matrix once a prod test account exists.
+Copy `examples/ci/yukti-qa.yml` (iOS, macOS runner) and/or
+`examples/ci/yukti-qa-android.yml` (Android, Linux runner with an emulator) into
+the app repo's `.github/workflows/`, add `TEST_EMAIL` / `TEST_PASSWORD` repo
+secrets, and each PR gets pass/fail + an artifact `yukti-qa-<platform>-<variant>`:
+`results/` (JUnit per flow, the screenshot and the tree of a failed flow) and
+`shots/` (plus a video on iOS). The Android variant needs `"platform": "android"`
+and `"package"` in `yukti.config.json`; a run started by hand can take an APK
+built elsewhere (`apk_url`). Add the `prod` variant to the matrix once a prod
+test account exists.
 
 ## Gotchas baked in (so you don't hit them)
 

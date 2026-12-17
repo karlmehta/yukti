@@ -1,0 +1,137 @@
+# YUKTI mobile QA on Android - runs deterministic emulator flows on every build.
+# Drop this into your React Native / Expo app repo (.github/workflows/), next to
+# yukti-qa.yml (iOS). It builds a debug APK with Gradle (or takes one built
+# elsewhere), boots an emulator on a Linux runner, runs the YUKTI flows and
+# uploads the results. A Linux minute costs about a tenth of a macOS one.
+#
+# The two templates leave the same things under the same names, so a final job
+# can merge them: an artifact yukti-qa-<platform>-<variant> holding results/
+# (one JUnit XML per flow, and on a failed flow its screenshot and its tree)
+# and shots/ (the screenshots the flows took by name).
+#
+# Required repo secrets: TEST_EMAIL, TEST_PASSWORD  (a dedicated QA/test account).
+# The variant must exist in yukti.config.json with "platform": "android" and
+# "package"; see examples/example.config.json ("android-qa").
+#
+# The emulator settings below (API 35, x86_64, KVM, the lavapipe GPU) are the
+# ones measured in a nightly suite of a React Native app on ubuntu-24.04. On a
+# 2-core runner the emulator froze hundreds of times a run; a 4-core runner is
+# what was measured. This file itself has not been run as it stands.
+
+name: YUKTI QA (Android Emulator)
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "Build variant to test (must exist in yukti.config.json, platform android)"
+        default: "android-qa"
+      apk_url:
+        description: "Address of an APK built elsewhere (empty = build it here with Gradle)"
+        default: ""
+
+concurrency:
+  group: yukti-qa-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator-qa:
+    runs-on: ubuntu-24.04      # where the emulator was measured; ubuntu-latest moves
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ["${{ inputs.variant || 'android-qa' }}"]
+    env:
+      YUKTI_CONFIG: yukti.config.json
+      YUKTI_PLATFORM: android
+      # Inputs reach the scripts through the environment, never spliced into
+      # a script's text.
+      VARIANT: ${{ matrix.variant }}
+      # One place for everything a run leaves: the APK the build step names,
+      # the screenshots the flows name, and the results.
+      TMPDIR: ${{ github.workspace }}/.yukti-tmp
+      YUKTI_RESULTS_DIR: ${{ github.workspace }}/artifacts/results
+      # The screen helper stays up from one flow to the next and is stopped
+      # once, after the last flow (README, "Lifetime").
+      YUKTI_HELPER_KEEP: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22       # RN/Metro breaks on newer Node
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install JS deps
+        run: npm ci
+
+      - name: Fetch YUKTI
+        run: git clone --depth 1 https://github.com/karlmehta/yukti .yukti
+
+      - name: Get the APK
+        env:
+          APK_URL: ${{ inputs.apk_url }}
+        run: |
+          mkdir -p "$TMPDIR" "$YUKTI_RESULTS_DIR" artifacts/shots
+          if [ -n "$APK_URL" ]; then
+            curl -fsSL --retry 3 -o "$TMPDIR/app-under-test.apk" "$APK_URL"
+            echo "YUKTI_APK=$TMPDIR/app-under-test.apk" >> "$GITHUB_ENV"
+          else
+            .yukti/yukti build "$VARIANT"
+          fi
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The emulator action runs every line of `script` as its own `sh -c` and
+      # stops at the first that fails, so the run is one script file: a failed
+      # flow must not skip the flows after it or the helper stop.
+      - name: Write the run script
+        run: |
+          cat > "$TMPDIR/run-flows.sh" <<'EOF'
+          #!/usr/bin/env bash
+          set -u
+          .yukti/yukti install "$VARIANT" ${YUKTI_APK:+--apk "$YUKTI_APK"} || exit 1
+          fail=0
+          for f in flows/*.json; do
+            echo "::group::flow $f"; .yukti/yukti flow "$f" || fail=1; echo "::endgroup::"
+          done
+          .yukti/yukti helper stop || true
+          cp "$TMPDIR"/*.png artifacts/shots/ 2>/dev/null || true
+          exit $fail
+          EOF
+
+      - name: Run flows
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          TEST_EMAIL: ${{ secrets.TEST_EMAIL }}
+          TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M        # 6144M was measured on a 4-core, 16 GB runner
+          disk-size: 6G
+          # lavapipe, not swiftshader_indirect: on the latter the emulator died
+          # in its RenderThread on a heavy screen; on lavapipe it did not.
+          emulator-options: -no-window -no-snapshot-save -no-boot-anim -gpu lavapipe -camera-back none -camera-front none
+          disable-animations: true
+          script: bash "$TMPDIR/run-flows.sh"
+
+      - name: Upload results + screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yukti-qa-android-${{ matrix.variant }}
+          path: artifacts/
+          retention-days: 14
