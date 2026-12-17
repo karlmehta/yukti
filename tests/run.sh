@@ -1024,13 +1024,26 @@ verdict
 # tapped, as before #243 (with 20 for the exact id the tap went off the screen
 # and the optional step said it had tapped).
 ios_case ios-optional-exact-id-offscreen
-tree "$case_dir/idb/desc-1.json" "$ISCREEN" \
+tree "$case_dir/idb/desc-1.json" '{"type":"Application","AXUniqueId":"","AXLabel":"App","traits":["None"],"frame":{"x":0,"y":0,"width":402,"height":874}}' \
   '{"type":"Button","role_description":"button","AXLabel":"Save","AXValue":null,"AXUniqueId":"save-button","frame":{"x":100,"y":400,"width":200,"height":40}}' \
   '{"type":"Other","role_description":"group","AXLabel":null,"AXValue":null,"AXUniqueId":"save","frame":{"x":0,"y":1200,"width":400,"height":100}}'
 flow_file "$case_dir/flow.json" '{ "do": "optionalTapText", "value": "Save" }'
 run_ios "$case_dir/flow.json"
 begin "optionalTapText on iOS: a visible label beats an id that is the query exactly but lies off the screen"
 status_is 0; has idb/log "ui tap --udid FAKE-UDID 200 420"; lacks idb/log "ui tap --udid FAKE-UDID 200 1250"
+verdict
+
+# A text field whose id holds the query keeps its rank: the field email-input,
+# filled in, against a button email-save labelled "Save email". The field is
+# tapped, as before #243 (an empty field won by its hint, a filled one lost).
+ios_case ios-taptext-field-over-button
+tree "$case_dir/idb/desc-1.json" '{"type":"Application","AXUniqueId":"","AXLabel":"App","traits":["None"],"frame":{"x":0,"y":0,"width":402,"height":874}}' \
+  '{"type":"TextField","role_description":"text field","AXLabel":"","AXValue":"ada@example.com","AXUniqueId":"email-input","frame":{"x":40,"y":200,"width":300,"height":40}}' \
+  '{"type":"Button","role_description":"button","AXLabel":"Save email","AXValue":null,"AXUniqueId":"email-save","frame":{"x":100,"y":400,"width":200,"height":40}}'
+flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "email" }'
+run_ios "$case_dir/flow.json"
+begin "tapText on iOS: a text field whose id holds the query beats a button whose label holds it"
+status_is 0; has idb/log "ui tap --udid FAKE-UDID 190 220"; lacks idb/log "ui tap --udid FAKE-UDID 200 420"
 verdict
 
 # hideKeyboard on Android (#151). Back goes first while the input method says
@@ -4678,6 +4691,16 @@ flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "Home" }'
 run_flow "$case_dir/flow.json"
 begin "tapText: the tab labelled Home beats the screen whose id is home"
 status_is 0; has adb/log "input tap 216 2300"; lacks adb/log "input tap 540 1300"
+verdict
+
+# A text field whose id holds the query keeps its rank against a button whose
+# label holds it, filled in or not, as before #243.
+dev_case field-over-button
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(node EditText email-input ada@example.com)$(node Button email-save 'Save email')")"
+flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "email" }'
+run_flow "$case_dir/flow.json"
+begin "tapText: a text field whose id holds the query beats a button whose label holds it"
+status_is 0; has adb/log "input tap 540 1280"; lacks adb/log "input tap 540 1560"
 verdict
 
 # The helper's tree is read the same way.
