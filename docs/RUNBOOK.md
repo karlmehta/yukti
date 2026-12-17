@@ -335,7 +335,7 @@ new, and it is below. Naming a button is not a statement about its
 capitalisation; asserting one is.
 
 An id that only contains the query ranks below the element whose id is the
-query, unless its label has the words too (#243): a card named by its id is the
+query, unless its label has the words too or it is a text field (#243): a card named by its id is the
 card, not the clickable first row whose id begins with the card's. A label that
 is the query still beats a container whose id is the query - the Home tab, not
 a screen with the id `home`.
