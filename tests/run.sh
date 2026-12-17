@@ -1019,6 +1019,20 @@ begin "tapText on iOS: the id that is the query exactly outranks a button whose 
 status_is 0; has idb/log "ui tap --udid FAKE-UDID 200 550"; lacks idb/log "ui tap --udid FAKE-UDID 200 430"
 verdict
 
+# The exact id is no trump over what is on the screen: a visible Save, and an
+# element whose id is "save" below the screen's edge. The visible one is
+# tapped, as before #243 (with 20 for the exact id the tap went off the screen
+# and the optional step said it had tapped).
+ios_case ios-optional-exact-id-offscreen
+tree "$case_dir/idb/desc-1.json" "$ISCREEN" \
+  '{"type":"Button","role_description":"button","AXLabel":"Save","AXValue":null,"AXUniqueId":"save-button","frame":{"x":100,"y":400,"width":200,"height":40}}' \
+  '{"type":"Other","role_description":"group","AXLabel":null,"AXValue":null,"AXUniqueId":"save","frame":{"x":0,"y":1200,"width":400,"height":100}}'
+flow_file "$case_dir/flow.json" '{ "do": "optionalTapText", "value": "Save" }'
+run_ios "$case_dir/flow.json"
+begin "optionalTapText on iOS: a visible label beats an id that is the query exactly but lies off the screen"
+status_is 0; has idb/log "ui tap --udid FAKE-UDID 200 420"; lacks idb/log "ui tap --udid FAKE-UDID 200 1250"
+verdict
+
 # hideKeyboard on Android (#151). Back goes first while the input method says
 # the keyboard is up: the IME takes it. Escape reaches the window, and a dialog
 # around the field (the fake's "modal") takes it as Back and closes.
@@ -4653,6 +4667,17 @@ flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "card", "edges
 run_flow "$case_dir/flow.json"
 begin "scrollToText with edges clear: the card named by its id is searched, not its first row - not clear, swiped"
 status_is 1; has out.txt "'card' is at the end of the list and cannot be moved clear"; has out.txt "it is at 540 1920"
+verdict
+
+# A label that is the query still beats a container whose id is the query: the
+# Home tab inside a screen with id "home". With 20 for the exact id the tap went
+# to the middle of the screen and the step passed.
+dev_case exact-id-label-wins
+screen "$case_dir/adb/dump-1.xml" '<node index="0" text="" resource-id="com.example:id/home" class="android.view.ViewGroup" package="com.example" content-desc="" clickable="false" focusable="false" scrollable="false" bounds="[0,200][1080,2400]"><node index="0" text="Home" resource-id="com.example:id/tab-home" class="android.widget.Button" package="com.example" content-desc="" clickable="true" focusable="true" scrollable="false" bounds="[0,2210][432,2390]" /></node>'
+flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "Home" }'
+run_flow "$case_dir/flow.json"
+begin "tapText: the tab labelled Home beats the screen whose id is home"
+status_is 0; has adb/log "input tap 216 2300"; lacks adb/log "input tap 540 1300"
 verdict
 
 # The helper's tree is read the same way.
