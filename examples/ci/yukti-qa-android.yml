@@ -1,8 +1,14 @@
 # YUKTI mobile QA on Android - runs deterministic emulator flows on every build.
 # Drop this into your React Native / Expo app repo (.github/workflows/), next to
-# yukti-qa.yml (iOS). It builds a debug APK with Gradle (or takes one built
+# yukti-qa.yml (iOS). It builds the APK with Gradle (or takes one built
 # elsewhere), boots an emulator on a Linux runner, runs the YUKTI flows and
 # uploads the results. A Linux minute costs about a tenth of a macOS one.
+#
+# The APK has to carry its JS bundle. A React Native debug build loads its JS
+# from Metro, and this job runs no Metro: the app opens on "Unable to load
+# script". Give the variant a release-type task signed for tests
+# ("gradleTask": "assembleRelease"), or bundle JS into debug
+# (debuggableVariants = [] in android/app/build.gradle).
 #
 # The two templates leave the same things under the same names, so a final job
 # can merge them: an artifact yukti-qa-<platform>-<variant> holding results/
@@ -37,7 +43,10 @@ concurrency:
 
 jobs:
   emulator-qa:
-    runs-on: ubuntu-24.04      # where the emulator was measured; ubuntu-latest moves
+    # Where the emulator was measured; ubuntu-latest moves. In a private repo
+    # this label gives 2 cores (4 in a public one), and on 2 the emulator froze
+    # hundreds of times a run: put the label of a 4-core runner here.
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -48,7 +57,7 @@ jobs:
       YUKTI_PLATFORM: android
       # Inputs reach the scripts through the environment, never spliced into
       # a script's text.
-      VARIANT: ${{ matrix.variant }}
+      YUKTI_VARIANT: ${{ matrix.variant }}
       # One place for everything a run leaves: the APK the build step names,
       # the screenshots the flows name, and the results.
       TMPDIR: ${{ github.workspace }}/.yukti-tmp
@@ -58,6 +67,12 @@ jobs:
       YUKTI_HELPER_KEEP: "1"
     steps:
       - uses: actions/checkout@v4
+
+      # Right after the checkout (which cleans the workspace) and before
+      # anything that takes a temporary folder: npm, mktemp and the engine
+      # fail on a TMPDIR that does not exist.
+      - name: Folders for the run
+        run: mkdir -p "$TMPDIR" "$YUKTI_RESULTS_DIR" artifacts/shots
 
       - uses: actions/setup-node@v4
         with:
@@ -78,12 +93,11 @@ jobs:
         env:
           APK_URL: ${{ inputs.apk_url }}
         run: |
-          mkdir -p "$TMPDIR" "$YUKTI_RESULTS_DIR" artifacts/shots
           if [ -n "$APK_URL" ]; then
             curl -fsSL --retry 3 -o "$TMPDIR/app-under-test.apk" "$APK_URL"
             echo "YUKTI_APK=$TMPDIR/app-under-test.apk" >> "$GITHUB_ENV"
           else
-            .yukti/yukti build "$VARIANT"
+            .yukti/yukti build "$YUKTI_VARIANT"
           fi
 
       - name: Enable KVM
@@ -100,7 +114,8 @@ jobs:
           cat > "$TMPDIR/run-flows.sh" <<'EOF'
           #!/usr/bin/env bash
           set -u
-          .yukti/yukti install "$VARIANT" ${YUKTI_APK:+--apk "$YUKTI_APK"} || exit 1
+          .yukti/yukti install "$YUKTI_VARIANT" ${YUKTI_APK:+--apk "$YUKTI_APK"} || exit 1
+          .yukti/yukti launch "$YUKTI_VARIANT" || exit 1
           fail=0
           for f in flows/*.json; do
             echo "::group::flow $f"; .yukti/yukti flow "$f" || fail=1; echo "::endgroup::"

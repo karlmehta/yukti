@@ -2011,8 +2011,10 @@ the app repo's `.github/workflows/`, add `TEST_EMAIL` / `TEST_PASSWORD` repo
 secrets, and each PR gets pass/fail + an artifact `yukti-qa-<platform>-<variant>`:
 `results/` (JUnit per flow, the screenshot and the tree of a failed flow) and
 `shots/` (plus a video on iOS). The Android variant needs `"platform": "android"`
-and `"package"` in `yukti.config.json`; a run started by hand can take an APK
-built elsewhere (`apk_url`). Add the `prod` variant to the matrix once a prod
+and `"package"` in `yukti.config.json`, and an APK that carries its JS bundle -
+a React Native debug build waits for Metro, which the job does not run, so use a
+release-type task signed for tests or `debuggableVariants = []`; a run started
+by hand can take an APK built elsewhere (`apk_url`, Android only). Add the `prod` variant to the matrix once a prod
 test account exists.
 
 ## Gotchas baked in (so you don't hit them)

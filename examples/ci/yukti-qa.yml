@@ -18,6 +18,8 @@ on:
       variant:
         description: "Build variant to test (must exist in yukti.config.json)"
         default: "qa"
+      # No build address here, unlike Android: `yukti up` builds the
+      # simulator app in this job.
 
 concurrency:
   group: yukti-qa-${{ github.ref }}
@@ -35,11 +37,17 @@ jobs:
       YUKTI_CONFIG: yukti.config.json
       # Inputs reach the scripts through the environment, never spliced into
       # a script's text.
-      VARIANT: ${{ matrix.variant }}
+      YUKTI_VARIANT: ${{ matrix.variant }}
       TMPDIR: ${{ github.workspace }}/.yukti-tmp
       YUKTI_RESULTS_DIR: ${{ github.workspace }}/artifacts/results
     steps:
       - uses: actions/checkout@v4
+
+      # Right after the checkout (which cleans the workspace) and before
+      # anything that takes a temporary folder: npm, mktemp and the engine
+      # fail on a TMPDIR that does not exist.
+      - name: Folders for the run
+        run: mkdir -p "$TMPDIR" "$YUKTI_RESULTS_DIR" artifacts/shots
 
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
@@ -60,8 +68,7 @@ jobs:
 
       - name: Build + boot + launch
         run: |
-          mkdir -p "$TMPDIR" "$YUKTI_RESULTS_DIR" artifacts/shots
-          .yukti/yukti up "$VARIANT"
+          .yukti/yukti up "$YUKTI_VARIANT"
 
       - name: Run flows
         env:
