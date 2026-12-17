@@ -3500,13 +3500,20 @@ sys.exit(0)
 kb_shown(){ if is_android; then akb_shown; else ikb_shown; fi; }
 # A keyboard on its way (#244): a tap that opens a new screen or card can put
 # focus in a text field there (autoFocus), and the input method draws the
-# keyboard a moment later. Measured: a read 573 ms after the tap still had no
-# keyboard, the field already had focused="true", and the keyboard came up over
-# the next check. Asked once, "down" let the step say "no keyboard was up". So on
-# Android, with the keyboard down and a text field holding focus, the input
-# method is asked again for up to 2 s; a keyboard that comes up is closed as any
-# other. No focused field - nothing raises one, and "down" stands at once. A
-# field that keeps focus after its keyboard was closed costs the 2 s and nothing
+# keyboard a moment later. Seen on a night run: the search right after the tap
+# found its target with 0 swipes, and the tree taken when the next check failed
+# had the new field with focused="true" and the keyboard over the target; that
+# the keyboard came up in between is inferred, not measured. Asked once, "down"
+# let the step say "no keyboard was up". So on Android, with the keyboard down
+# and a text field holding focus, the input method is asked again for up to 2 s;
+# a keyboard that comes up is given 0.5 s more and closed as any other - "shown"
+# can come before the keyboard is drawn, and a Back then reaches the screen
+# (see kb_close). No focused field - nothing raises one, and "down" stands at
+# once; this costs one read of the tree, and a tree that cannot be read stops
+# the step. The bound: focus is read once. After a tap that opens a new screen,
+# a field not mounted yet holds no focus, so the step still answers "no
+# keyboard" - wait for the new field (waitForId) before hideKeyboard. A field
+# that keeps focus after its keyboard was closed costs the 2 s and nothing
 # else. The check before a swipe (kb_before_swipe) stays a single question: a
 # swipe promises nothing about a keyboard, and a wait there would cost every
 # scroll while a field keeps focus. iOS: the idb tree has no focus flag, so the
@@ -3518,7 +3525,7 @@ akb_coming(){ local who="$1" i st
     pause_s 0.5 keyboard
     st=0; akb_shown || st=$?
     if [ "$st" -eq 2 ]; then device_fault; die "$who: the device did not report its input method state"; fi
-    [ "$st" -eq 0 ] && return 0
+    if [ "$st" -eq 0 ]; then pause_s 0.5 keyboard; return 0; fi
   done
   return 1; }
 hide_keyboard(){ local st=0 fst=0 out res

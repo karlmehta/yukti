@@ -718,6 +718,25 @@ and the window with it"); a device that names no focused window leaves that
 unchecked and says so. If a keyboard is still up after both, the step fails
 rather than letting the next tap land on a key.
 
+A keyboard on its way (#244). A tap that opens a new screen or question can put
+focus in a text field there (`autoFocus`), and the input method draws the
+keyboard a moment later. So when the input method says "down", the step reads
+the tree: with a text field holding focus it asks the input method again every
+0.5 s for up to 2 s, and a keyboard that comes up gets 0.5 s more to be drawn
+before Back. With no focused field the answer stands at once. Each such step
+reads the tree once, and a tree that cannot be read stops it. Focus is read
+once: right after a tap that opens a new screen, the new field may not be
+mounted yet and holds no focus, and the step says "no keyboard was up" with the
+keyboard still to come. Wait for the new field first:
+
+```json
+{ "do": "tapId", "value": "next" },
+{ "do": "waitForId", "value": "answer-2" },
+{ "do": "hideKeyboard" }
+```
+
+`scroll` and the other searches ask once before a swipe, as before.
+
 Two consequences worth knowing before writing flows:
 
 - the field loses focus when the keyboard closes (measured on API 35), so tap the
