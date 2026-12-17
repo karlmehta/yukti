@@ -3498,9 +3498,47 @@ sys.exit(0)
 # than one field cannot be filled while the keyboard is up, so "the keys were
 # accepted" is not an answer - "the keyboard is down" is.
 kb_shown(){ if is_android; then akb_shown; else ikb_shown; fi; }
-hide_keyboard(){ local st=0
+# A keyboard on its way (#244): a tap that opens a new screen or card can put
+# focus in a text field there (autoFocus), and the input method draws the
+# keyboard a moment later. Measured: a read 573 ms after the tap still had no
+# keyboard, the field already had focused="true", and the keyboard came up over
+# the next check. Asked once, "down" let the step say "no keyboard was up". So on
+# Android, with the keyboard down and a text field holding focus, the input
+# method is asked again for up to 2 s; a keyboard that comes up is closed as any
+# other. No focused field - nothing raises one, and "down" stands at once. A
+# field that keeps focus after its keyboard was closed costs the 2 s and nothing
+# else. The check before a swipe (kb_before_swipe) stays a single question: a
+# swipe promises nothing about a keyboard, and a wait there would cost every
+# scroll while a field keeps focus. iOS: the idb tree has no focus flag, so the
+# question is asked once there.
+# akb_coming - polls the input method for up to 2 s: 0 up, 1 still down; no
+# answer stops the step.
+akb_coming(){ local who="$1" i st
+  for i in 1 2 3 4; do
+    pause_s 0.5 keyboard
+    st=0; akb_shown || st=$?
+    if [ "$st" -eq 2 ]; then device_fault; die "$who: the device did not report its input method state"; fi
+    [ "$st" -eq 0 ] && return 0
+  done
+  return 1; }
+hide_keyboard(){ local st=0 fst=0 out res
   kb_shown || st=$?
   if [ "$st" -eq 2 ]; then device_fault; die "hideKeyboard: the device did not report its input method state"; fi
+  if [ "$st" -eq 1 ] && is_android; then
+    HELD_TREE="$(aui)" || exit 1
+    out="$(afield focused)" || fst=$?
+    HELD_TREE=""
+    case "$fst" in
+      0) IFS=$'\x1f' read -r _ _ _ res _ _ <<<"$out"
+         res="${res##*/}"; res="${res:+ '$res'}"
+         if ! akb_coming hideKeyboard; then
+           ok "hideKeyboard: no keyboard was up - none came for the focused field$res in 2 s"; return 0; fi
+         say "hideKeyboard: the keyboard came up for the focused field$res after the first question"
+         st=0;;
+      3) ;;
+      *) lookup_die "$fst";;
+    esac
+  fi
   if [ "$st" -eq 1 ]; then ok "hideKeyboard: no keyboard was up"; return 0; fi
   kb_close hideKeyboard; }
 # Closing a keyboard that is up, with the check that it closed. `who` opens every

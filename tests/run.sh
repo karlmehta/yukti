@@ -1086,6 +1086,62 @@ has out.txt "no keyboard was up"
 lacks adb/log "keyevent"
 verdict
 
+# A keyboard on its way (#244): the tap before put focus in a text field, and
+# the input method draws the keyboard after the first question. With a field
+# holding focus the input method is asked again, and the keyboard that comes up
+# is closed.
+dev_case hide-keyboard-coming
+printf 'down down up up' > "$case_dir/adb/kb-reads"
+screen "$case_dir/adb/dump-1.xml" "$(node EditText answer '' true)"
+flow_file "$case_dir/flow.json" '{ "do": "hideKeyboard" }'
+run_flow "$case_dir/flow.json"
+begin "hideKeyboard on Android: a keyboard that comes up after the first question for a focused field is waited for and closed"
+status_is 0; fake_used
+has out.txt "hideKeyboard: the keyboard came up for the focused field 'answer'"
+has out.txt "hideKeyboard: keyboard closed"
+has adb/log "shell input keyevent 4"; lacks adb/log "keyevent 111"
+verdict
+
+# A focused field whose keyboard never comes: 2 s of questions, no key, a pass
+# that names the field.
+dev_case hide-keyboard-focused-none-comes
+screen "$case_dir/adb/dump-1.xml" "$(node EditText answer '' true)"
+flow_file "$case_dir/flow.json" '{ "do": "hideKeyboard" }'
+run_flow "$case_dir/flow.json"
+begin "hideKeyboard on Android: a focused field with no keyboard is waited for 2 s, then the step passes and names it"
+status_is 0; fake_used
+has out.txt "no keyboard was up - none came for the focused field 'answer' in 2 s"
+lacks adb/log "keyevent"
+n="$(grep -c 'dumpsys input_method' "$case_dir/adb/log")"
+[ "$n" -eq 5 ] || no "the input method was asked $n times, wanted 1 + 4"
+verdict
+
+# No focused field: nothing raises a keyboard, one question and no wait.
+dev_case hide-keyboard-no-focus-no-wait
+screen "$case_dir/adb/dump-1.xml" "$(node EditText answer '')"
+flow_file "$case_dir/flow.json" '{ "do": "hideKeyboard" }'
+run_flow "$case_dir/flow.json"
+begin "hideKeyboard on Android: with no field holding focus the input method is asked once"
+status_is 0; fake_used
+has out.txt "hideKeyboard: no keyboard was up"
+lacks out.txt "none came"
+n="$(grep -c 'dumpsys input_method' "$case_dir/adb/log")"
+[ "$n" -eq 1 ] || no "the input method was asked $n times, wanted 1"
+verdict
+
+# The device stops answering while the keyboard is waited for: the step stops,
+# an unanswered question is not "no keyboard".
+dev_case hide-keyboard-coming-no-answer
+printf 'down none' > "$case_dir/adb/kb-reads"
+screen "$case_dir/adb/dump-1.xml" "$(node EditText answer '' true)"
+flow_file "$case_dir/flow.json" '{ "do": "hideKeyboard" }'
+run_flow "$case_dir/flow.json"
+begin "hideKeyboard on Android: no answer from the input method while a keyboard is waited for fails the step"
+status_is 1
+has out.txt "hideKeyboard: the device did not report its input method state"
+lacks adb/log "keyevent"
+verdict
+
 # The close before a swipe is the same close.
 dev_case hide-keyboard-before-swipe
 : > "$case_dir/adb/keyboard"; : > "$case_dir/adb/modal"
