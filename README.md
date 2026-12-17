@@ -148,9 +148,8 @@ simulator is connected once, and again only after a read that came back empty.
   is already up, and forward to it again if the forward was lost, and otherwise
   dump. A suite runner should set `YUKTI_HELPER_KEEP=1` so
   the helper stays up from one flow to the next, and run `yukti helper stop`
-  when the suite ends - including when it fails. The template in
-  `examples/ci/` does not do this yet: each flow there starts and stops its
-  own helper.
+  when the suite ends - including when it fails. The Android template in
+  `examples/ci/` does this.
 - **One helper per device.** While the helper is up, any other
   `uiautomator dump` on that device - yours, Maestro's, another Appium - is
   killed. Stop it first with `yukti helper stop`.
@@ -172,10 +171,20 @@ simulator is connected once, and again only after a read that came back empty.
 
 ## CI
 
-[`examples/ci/yukti-qa.yml`](examples/ci/yukti-qa.yml) is a template for your app
-repo: copy it into `.github/workflows/` there and it runs the whole thing on GitHub
-**macOS runners** — build → boot → run flows → upload screenshots + video, on every
-PR. QA team guide: [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
+Two templates for your app repo, one per platform: copy them into
+`.github/workflows/` there and they run the whole thing on every PR.
+
+- [`examples/ci/yukti-qa.yml`](examples/ci/yukti-qa.yml) - iOS on GitHub **macOS
+  runners**: build → boot a simulator → run flows → upload results, screenshots
+  and a video.
+- [`examples/ci/yukti-qa-android.yml`](examples/ci/yukti-qa-android.yml) -
+  Android on a **Linux runner**: build the APK with Gradle (or take one built
+  elsewhere) → boot an emulator → run flows → upload results and screenshots.
+
+Both leave an artifact `yukti-qa-<platform>-<variant>` with the same layout:
+`results/` (one JUnit XML per flow, and on a failed flow its screenshot and its
+tree) and `shots/`, so a final job can merge them into one table. QA team
+guide: [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
 
 ## Optional: official EAS builds
 

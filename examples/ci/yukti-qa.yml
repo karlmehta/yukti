@@ -1,7 +1,10 @@
 # YUKTI mobile QA — runs deterministic simulator flows on every build.
 # Drop this into your React Native / Expo app repo (.github/workflows/).
 # It builds a signed simulator app, boots a sim, runs the YUKTI flows, and
-# uploads screenshots + a video as artifacts. No BrowserStack, no device farm.
+# uploads the results, screenshots and a video. No BrowserStack, no device farm.
+# Android: yukti-qa-android.yml, which leaves the same things under the same
+# names - an artifact yukti-qa-<platform>-<variant> holding results/ (one JUnit
+# XML per flow, and on a failed flow its screenshot and its tree) and shots/.
 #
 # Required repo secrets: TEST_EMAIL, TEST_PASSWORD  (a dedicated QA/test account).
 # Optional: EXPO_TOKEN  (only if you use `yukti pull` for official EAS builds).
@@ -15,6 +18,8 @@ on:
       variant:
         description: "Build variant to test (must exist in yukti.config.json)"
         default: "qa"
+      # No build address here, unlike Android: `yukti up` builds the
+      # simulator app in this job.
 
 concurrency:
   group: yukti-qa-${{ github.ref }}
@@ -27,9 +32,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [qa]          # add "prod" once a prod TEST account exists
+        variant: ["${{ inputs.variant || 'qa' }}"]   # add "prod" once a prod TEST account exists
+    env:
+      YUKTI_CONFIG: yukti.config.json
+      # Inputs reach the scripts through the environment, never spliced into
+      # a script's text.
+      YUKTI_VARIANT: ${{ matrix.variant }}
+      TMPDIR: ${{ github.workspace }}/.yukti-tmp
+      YUKTI_RESULTS_DIR: ${{ github.workspace }}/artifacts/results
     steps:
       - uses: actions/checkout@v4
+
+      # Right after the checkout (which cleans the workspace) and before
+      # anything that takes a temporary folder: npm, mktemp and the engine
+      # fail on a TMPDIR that does not exist.
+      - name: Folders for the run
+        run: mkdir -p "$TMPDIR" "$YUKTI_RESULTS_DIR" artifacts/shots
 
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
@@ -48,14 +66,12 @@ jobs:
       - name: Fetch YUKTI
         run: git clone --depth 1 https://github.com/karlmehta/yukti .yukti
 
-      - name: Build + boot + launch (${{ matrix.variant }})
-        env:
-          YUKTI_CONFIG: yukti.config.json
-        run: .yukti/yukti up ${{ matrix.variant }}
+      - name: Build + boot + launch
+        run: |
+          .yukti/yukti up "$YUKTI_VARIANT"
 
       - name: Run flows
         env:
-          YUKTI_CONFIG: yukti.config.json
           TEST_EMAIL: ${{ secrets.TEST_EMAIL }}
           TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
         run: |
@@ -67,13 +83,13 @@ jobs:
             echo "::group::flow $f"; .yukti/yukti flow "$f" || fail=1; echo "::endgroup::"
           done
           kill $REC 2>/dev/null || true
-          cp /tmp/*.png artifacts/ 2>/dev/null || true
+          cp "$TMPDIR"/*.png artifacts/shots/ 2>/dev/null || true
           exit $fail
 
-      - name: Upload screenshots + video
+      - name: Upload results + screenshots + video
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: yukti-qa-${{ matrix.variant }}
+          name: yukti-qa-ios-${{ matrix.variant }}
           path: artifacts/
           retention-days: 14
