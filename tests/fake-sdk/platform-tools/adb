@@ -60,7 +60,7 @@
 # (#63) launch and expect the app to stay gone.
 # `am force-stop <app>` empties `app-pid`, unless `stop-ignored` is there. `pm list packages` lists `packages`.
 #
-# The screen recorder (#115): `shell screenrecord --time-limit <s> <path>` writes
+# The screen recorder (#115): `shell screenrecord --time-limit <s> [--bit-rate <b>] <path>` writes
 # the part in the directory `device` - its name, without the path - and stops
 # after <s> seconds, or when `shell pkill -INT screenrecord` reaches it, and
 # only then writes "moov", the end of the file; a part without it is one that
@@ -223,10 +223,11 @@ elif line == "shell wm density":
     import select
     if not sys.stdin.isatty() and select.select([sys.stdin], [], [], 0.2)[0]: sys.stdin.read()
     if not has("no-density"): print("Physical density: 420")
-elif args[:2] == ["shell", "screenrecord"] and len(args) == 5 and args[2] == "--time-limit":
+elif args[:2] == ["shell", "screenrecord"] and args[2:3] == ["--time-limit"] and (
+        len(args) == 5 or (len(args) == 7 and args[4] == "--bit-rate")):
     import signal
     dev = path("device"); os.makedirs(dev, exist_ok=True)
-    part = os.path.join(dev, os.path.basename(args[4]))
+    part = os.path.join(dev, os.path.basename(args[-1]))
     mode = read("screenrecord").strip()
     if mode == "fail":
         sys.stderr.write("ERROR: unable to create video encoder\n"); sys.exit(1)

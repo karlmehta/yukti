@@ -1986,6 +1986,11 @@ never films.
   so the next part starts: `<flow>-fail.mp4`, or `<flow>-fail-1.mp4`,
   `<flow>-fail-2.mp4` ... when there was more than one. At most 20 parts; a
   second or so is lost between two parts.
+- Android bit rate: 4 Mbit/s, `YUKTI_RECORD_BIT_RATE` in bits per second
+  (`4000000`; the short form `4M` is refused, not every Android reads it).
+  screenrecord's own default is 20 Mbit/s since Android 8.1 - up to 150 MB a
+  minute of a moving screen; at 4 Mbit/s it is 30 MB at most. iOS has no such
+  setting: `simctl` takes none.
 - iOS: `simctl io recordVideo`, one file.
 - Written, not run on a device: the cases run on the fake `adb` and `xcrun` of
   `tests/fake-sdk`, on both platforms. A recording has not been taken on an

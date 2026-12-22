@@ -7322,7 +7322,10 @@ flow_skip(){ local n="${1:-1}" why="$2" i=0 d v xx yy mm tt dd ee ss si wc ws bx
 # itself at 180 s, so the next part starts); YUKTI_RECORD_SHORT_S - a part that
 # ended sooner than this was not recording, and no next part is started;
 # YUKTI_RECORD_WAIT_S - how long the recorder gets to finish its file once told
-# to stop; YUKTI_RECORD_PULL_S - how long one part gets to come off the device.
+# to stop; YUKTI_RECORD_PULL_S - how long one part gets to come off the device;
+# YUKTI_RECORD_BIT_RATE - the bit rate of screenrecord on Android, in bits per
+# second, 4000000 when unset (its own default is 20 Mbit/s since Android 8.1 -
+# up to 150 MB a minute of a moving screen; 4 Mbit/s is 30 MB at most).
 VID_PID=""; VID_DIR=""; VID_MAX=20
 vid_flag(){ local v
   case "${YUKTI_RECORD:-}" in ""|0|1) ;;
@@ -7330,7 +7333,10 @@ vid_flag(){ local v
   for v in YUKTI_RECORD_PART_S YUKTI_RECORD_SHORT_S YUKTI_RECORD_WAIT_S YUKTI_RECORD_PULL_S; do
     # A leading zero is refused too: the shell reads 08 as octal and stops.
     case "${!v:-}" in ""|*[!0-9]*|0?*) [ -z "${!v:-}" ] || die "$v='${!v}' - a whole number of seconds, no leading zero";; esac
-  done; }
+  done
+  # Bits per second, not "4M": the short form is not read by every Android.
+  case "${YUKTI_RECORD_BIT_RATE:-}" in *[!0-9]*|0*)
+    die "YUKTI_RECORD_BIT_RATE='$YUKTI_RECORD_BIT_RATE' - bits per second, a whole number with no leading zero, e.g. 4000000";; esac; }
 # bounded <seconds> <command>... - the command with no input and no output, and
 # a limit: a device that stopped answering must not hold the result of a flow.
 # 124 when the limit was reached. Python, because a Mac has no `timeout`.
@@ -7371,7 +7377,7 @@ vid_start(){ local dev
           printf 'note\t%d parts recorded - the rest of the flow is not\n' "$VID_MAX"; break; fi
         printf 'part\t%s-%d.mp4\n' "$dev" "$n"
         t0=$SECONDS
-        adb shell screenrecord --time-limit "${YUKTI_RECORD_PART_S:-180}" "$dev-$n.mp4" </dev/null >/dev/null 2>"$VID_DIR/err"
+        adb shell screenrecord --time-limit "${YUKTI_RECORD_PART_S:-180}" --bit-rate "${YUKTI_RECORD_BIT_RATE:-4000000}" "$dev-$n.mp4" </dev/null >/dev/null 2>"$VID_DIR/err"
         rc=$?
         [ ! -e "$VID_DIR/stop" ] || break
         if [ "$rc" != 0 ]; then

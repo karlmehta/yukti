@@ -366,7 +366,7 @@ screen "$case_dir/adb/dump-1.xml" "$(node TextView title Today)"
 flow_file "$case_dir/flow.json" '{ "do": "waitForId", "value": "title", "timeout": 1 }'
 run_flow "$case_dir/flow.json" YUKTI_RECORD=1
 begin "video: a flow that passed keeps no film - not taken off the device, removed there, an old part too"
-status_is 0; has adb/log "shell screenrecord --time-limit 180"; lacks adb/log "pull"
+status_is 0; has adb/log "shell screenrecord --time-limit 180 --bit-rate 4000000"; lacks adb/log "pull"
 file_absent res/flow-fail.mp4; lacks res/flow.xml "video"
 [ "$(on_device)" = 0 ] || no "$(on_device) part(s) left on the device"
 verdict
@@ -463,6 +463,16 @@ expect "video: a time that is not a number is refused" 1 "YUKTI_RECORD_WAIT_S='t
   env YUKTI_RECORD=1 YUKTI_RECORD_WAIT_S=ten "$YUKTI" flow --check "$case_dir/flow.json"
 expect "video: a time with a leading zero is refused - the shell would read 08 as octal" 1 "YUKTI_RECORD_WAIT_S='08' - a whole number of seconds, no leading zero" \
   env YUKTI_RECORD=1 YUKTI_RECORD_WAIT_S=08 "$YUKTI" flow --check "$case_dir/flow.json"
+expect "video: a bit rate written as 4M is refused - not every Android reads it" 1 "YUKTI_RECORD_BIT_RATE='4M' - bits per second, a whole number" \
+  env YUKTI_RECORD=1 YUKTI_RECORD_BIT_RATE=4M "$YUKTI" flow --check "$case_dir/flow.json"
+expect "video: a bit rate of 0 is refused" 1 "YUKTI_RECORD_BIT_RATE='0' - bits per second" \
+  env YUKTI_RECORD=1 YUKTI_RECORD_BIT_RATE=0 "$YUKTI" flow --check "$case_dir/flow.json"
+
+dev_case rec-bit-rate
+rec_flow; run_flow "$case_dir/flow.json" YUKTI_RECORD=1 YUKTI_RECORD_BIT_RATE=2000000
+begin "video: YUKTI_RECORD_BIT_RATE reaches screenrecord"
+status_is 1; has adb/log "shell screenrecord --time-limit 180 --bit-rate 2000000"; file_full res/flow-fail.mp4
+verdict
 
 dev_case rec-check
 rec_flow
