@@ -286,6 +286,33 @@ status_is 1; fake_used
 has res/flow.xml "not on screen"; has res/flow.xml "screen not captured"
 verdict
 
+# ── a flow stopped from outside (#250) ───────────────────────────────────────
+# A time limit, Ctrl+C or a cancelled CI job stops the flow with a signal. The
+# EXIT trap used to see $? = 0 and the JUnit file said passed, with no step and
+# no screenshot. timeout signals the whole group, the step's sleep included, as
+# a suite's per-flow limit does. --preserve-status gives the engine's own
+# status: 128 + the signal.
+cut_flow(){ local sig="$1" f="$2"
+  env -u ANDROID_SDK_ROOT -u YUKTI_VARIANT -u YUKTI_CONFIG ANDROID_HOME="$ROOT/tests/fake-sdk" YUKTI_PLATFORM=android YUKTI_HELPER=0 \
+    FAKE_ADB_DIR="$case_dir/adb" YUKTI_RESULTS_DIR="$case_dir/res" TMPDIR="$case_dir/tmp" \
+    timeout --preserve-status -s "$sig" 3 "$YUKTI" flow "$f" > "$case_dir/out" 2>&1
+  run_status=$?
+  sed $'s/\033\\[[0-9;]*m//g' "$case_dir/out" > "$case_dir/out.txt"; }
+for sig in TERM:143 INT:130 HUP:129; do
+  dev_case signal-${sig%%:*}
+  screen "$case_dir/adb/dump-1.xml" "$(node TextView title Today)"
+  flow_file "$case_dir/flow.json" '{ "do": "waitForId", "value": "title", "timeout": 1 }' '{ "do": "wait", "value": "30" }'
+  t0=$SECONDS; cut_flow "${sig%%:*}" "$case_dir/flow.json"; took=$((SECONDS - t0))
+  begin "signal: a flow stopped by SIG${sig%%:*} is failed, not passed"
+  status_is "${sig#*:}"
+  [ "$took" -lt 20 ] || no "the run took ${took}s - the signal did not stop the step"
+  lacks res/flow.xml 'failures="0"'; has res/flow.xml '<property name="outcome" value="failed"/>'
+  has res/flow.xml "stopped by SIG${sig%%:*} before the flow finished"
+  has res/flow.xml 'name="02 wait 30"'; has res/flow.xml "screen: flow-fail.png"
+  file_full res/flow-fail.png
+  verdict
+done
+
 # A tap by coordinates reads no tree. The tree that is kept was read by the
 # step before it, and the result says so instead of passing it off as the
 # screen of the failure.

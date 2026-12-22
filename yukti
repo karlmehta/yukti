@@ -7253,6 +7253,9 @@ flow_skip(){ local n="${1:-1}" why="$2" i=0 d v xx yy mm tt dd ee ss si wc ws bx
     skipped "step $FLOW_IDX '$d'${tl:+ \"$tl\"} skipped: $why"
     printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$FLOW_IDX" "$d" "$(step_said "$d" "$v")" "$t" "$t" "" "$why" "${ss//[$'\n\r']/ }" "$tl" "${FLOW_SKIP_KIND:-}" >> "$FLOW_REC"
   done; }
+flow_signal(){
+  printf 'stopped by SIG%s before the flow finished (a time limit, Ctrl+C or a cancelled job)\n' "$1" > "$FLOW_ERR" 2>/dev/null || true
+  exit $((128 + $2)); }
 flow(){
   FLOW_CUT=""
   # --check builds the flow and stops there: every step is read, resolved and
@@ -7291,6 +7294,11 @@ flow(){
     # The teardown goes first: it runs whatever the outcome, and what it says
     # belongs in the results.
     trap 'FLOW_ST=$?; flow_teardown || true; flow_results $FLOW_ST; read_summary || true; run_dir_cleanup; rm -f "$FLOW_BOUND" "$FLOW_BOUND.err" "$FLOW_BOUND.stand"' EXIT
+    # A flow stopped from outside (#250) - a time limit, Ctrl+C, a cancelled CI
+    # job - reached the EXIT trap with $? = 0 and was written down as passed,
+    # with no step and no screenshot. The signal is turned into the exit status
+    # a shell gives it, 128 + its number, and the reason names it.
+    trap 'flow_signal TERM 15' TERM; trap 'flow_signal INT 2' INT; trap 'flow_signal HUP 1' HUP
   fi
   # Preparation (#55): checked in both modes, called only in a run, and before
   # the steps are built - a bound value reaches them like any other variable.
