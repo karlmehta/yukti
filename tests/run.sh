@@ -286,6 +286,203 @@ status_is 1; fake_used
 has res/flow.xml "not on screen"; has res/flow.xml "screen not captured"
 verdict
 
+# ── a flow stopped from outside (#250) ───────────────────────────────────────
+# A time limit, Ctrl+C or a cancelled CI job stops the flow with a signal. The
+# EXIT trap used to see $? = 0 and the JUnit file said passed, with no step and
+# no screenshot. The signal goes to the flow's whole group, the step's sleep
+# included, as a suite's per-flow limit does - and only once the first step has
+# passed, so it always lands in the second one. Python, not timeout: a Mac has
+# no GNU timeout, and a flow started with & from bash would ignore SIGINT.
+# run_status is the engine's own status: 128 + the signal.
+cut_flow(){ local sig="$1" f="$2" again="${3:-}"
+  env -u ANDROID_SDK_ROOT -u YUKTI_VARIANT -u YUKTI_CONFIG ANDROID_HOME="$ROOT/tests/fake-sdk" YUKTI_PLATFORM=android YUKTI_HELPER=0 \
+    FAKE_ADB_DIR="$case_dir/adb" YUKTI_RESULTS_DIR="$case_dir/res" TMPDIR="$case_dir/tmp" \
+    python3 - "$sig" "$again" "$case_dir/out" "$YUKTI" flow "$f" <<'PY'
+import os, signal, subprocess, sys, threading, time
+sig = getattr(signal, "SIG" + sys.argv[1])
+again = getattr(signal, "SIG" + sys.argv[2]) if sys.argv[2] else None
+out = open(sys.argv[3], "wb")
+p = subprocess.Popen(sys.argv[4:], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                     stderr=subprocess.STDOUT, start_new_session=True)
+# A flow that never reaches the mark must not hold the run.
+threading.Timer(30, lambda: os.killpg(p.pid, signal.SIGKILL)).start()
+sent = False
+for line in p.stdout:
+    out.write(line); out.flush()
+    if not sent and b"on screen at" in line:
+        time.sleep(0.3); os.killpg(p.pid, sig); sent = True
+        # A second signal while the stop is still waiting for the recorder.
+        if again: time.sleep(1.5); os.killpg(p.pid, again)
+p.wait()
+if not sent: out.write(b"cut_flow: the first step never passed - no signal sent\n")
+out.flush()
+os._exit(p.returncode if p.returncode >= 0 else 128 - p.returncode)
+PY
+  run_status=$?
+  sed $'s/\033\\[[0-9;]*m//g' "$case_dir/out" > "$case_dir/out.txt"; }
+for sig in TERM:143 INT:130 HUP:129; do
+  dev_case signal-${sig%%:*}
+  screen "$case_dir/adb/dump-1.xml" "$(node TextView title Today)"
+  flow_file "$case_dir/flow.json" '{ "do": "waitForId", "value": "title", "timeout": 1 }' '{ "do": "wait", "value": "30" }'
+  t0=$SECONDS; cut_flow "${sig%%:*}" "$case_dir/flow.json"; took=$((SECONDS - t0))
+  begin "signal: a flow stopped by SIG${sig%%:*} is failed, not passed"
+  status_is "${sig#*:}"
+  [ "$took" -lt 20 ] || no "the run took ${took}s - the signal did not stop the step"
+  lacks res/flow.xml 'failures="0"'; has res/flow.xml '<property name="outcome" value="failed"/>'
+  has res/flow.xml "stopped by SIG${sig%%:*} before the flow finished"
+  has res/flow.xml 'name="02 wait 30"'; has res/flow.xml "screen: flow-fail.png"
+  file_full res/flow-fail.png
+  verdict
+done
+
+# ── a video of the flow (#115) ───────────────────────────────────────────────
+# The fake screenrecord writes the end of the file ("moov") only after the stop
+# reached it and a moment passed (tests/fake-sdk/platform-tools/adb): a film
+# taken off the device before the recorder finished has no end, and the cases
+# check the end is there. rec_flow - a flow whose second step fails.
+rec_flow(){ screen "$case_dir/adb/dump-1.xml" "$(node TextView title Today)"
+  flow_file "$case_dir/flow.json" '{ "do": "waitForId", "value": "title", "timeout": 1 }' "$@" \
+    '{ "do": "waitForId", "value": "missing", "timeout": 1 }'; }
+# on_device - the parts left on the fake device.
+on_device(){ ls "$case_dir/adb/device" 2>/dev/null | grep -c '^yukti-rec-' || true; }
+
+dev_case rec-off
+rec_flow; run_flow "$case_dir/flow.json"
+begin "video: off unless asked - no recorder, no film"
+status_is 1; fake_used; lacks adb/log "screenrecord"; file_absent res/flow-fail.mp4; lacks res/flow.xml "video"
+verdict
+
+dev_case rec-failed
+rec_flow; run_flow "$case_dir/flow.json" YUKTI_RECORD=1
+begin "video: a failed flow keeps its film, finished, beside the screenshot"
+status_is 1; file_full res/flow-fail.mp4; has res/flow-fail.mp4 "moov"
+has res/flow.xml "video: flow-fail.mp4"; has res/flow.xml "screen: flow-fail.png"; has res/flow.xml "not on screen"
+[ "$(on_device)" = 0 ] || no "$(on_device) part(s) left on the device"
+verdict
+
+dev_case rec-passed
+mkdir -p "$case_dir/adb/device"; printf 'left by a killed run\n' > "$case_dir/adb/device/yukti-rec-1-1.mp4"
+screen "$case_dir/adb/dump-1.xml" "$(node TextView title Today)"
+flow_file "$case_dir/flow.json" '{ "do": "waitForId", "value": "title", "timeout": 1 }'
+run_flow "$case_dir/flow.json" YUKTI_RECORD=1
+begin "video: a flow that passed keeps no film - not taken off the device, removed there, an old part too"
+status_is 0; has adb/log "shell screenrecord --time-limit 180 --bit-rate 4000000"; lacks adb/log "pull"
+file_absent res/flow-fail.mp4; lacks res/flow.xml "video"
+[ "$(on_device)" = 0 ] || no "$(on_device) part(s) left on the device"
+verdict
+
+dev_case rec-parts
+rec_flow '{ "do": "wait", "value": "3" }'
+run_flow "$case_dir/flow.json" YUKTI_RECORD=1 YUKTI_RECORD_PART_S=1 YUKTI_RECORD_SHORT_S=0
+begin "video: past the recorder's time limit the next part starts, and every part is kept"
+status_is 1; file_full res/flow-fail-1.mp4; file_full res/flow-fail-2.mp4; file_absent res/flow-fail.mp4
+has res/flow-fail-1.mp4 "moov"; has res/flow-fail-2.mp4 "moov"
+has res/flow.xml "video: flow-fail-1.mp4, flow-fail-2.mp4"
+verdict
+
+dev_case rec-broken
+rec_flow '{ "do": "wait", "value": "1" }'; printf 'fail' > "$case_dir/adb/screenrecord"
+run_flow "$case_dir/flow.json" YUKTI_RECORD=1
+begin "video: a recorder that will not record is tried once, said in one line, and the failure stays the flow's"
+status_is 1; has res/flow.xml "not on screen"
+has res/flow.xml "video: screenrecord exited with status 1 on part 1: ERROR: unable to create video encoder - no more parts"
+[ "$(grep -c 'screenrecord --time-limit' "$case_dir/adb/log")" = 1 ] || no "screenrecord was started $(grep -c 'screenrecord --time-limit' "$case_dir/adb/log") times, wanted once"
+file_absent res/flow-fail.mp4; lacks res/flow.xml "video: flow-fail"
+verdict
+
+dev_case rec-short
+rec_flow '{ "do": "wait", "value": "2" }'
+# The shell counts whole seconds: a part of a tenth of a second across the turn
+# of one reads as 1 s, so the bar is 2.
+run_flow "$case_dir/flow.json" YUKTI_RECORD=1 YUKTI_RECORD_PART_S=0 YUKTI_RECORD_SHORT_S=2
+begin "video: a part that ends at once ends the recording - no stream of parts beside the steps"
+status_is 1; has res/flow.xml "not on screen"
+has res/flow.xml "video: part 1 ended after "; has res/flow.xml " s - the recorder is not recording, no more parts"
+[ "$(grep -c 'screenrecord --time-limit' "$case_dir/adb/log")" = 1 ] || no "screenrecord was started $(grep -c 'screenrecord --time-limit' "$case_dir/adb/log") times, wanted once"
+verdict
+
+dev_case rec-hang
+rec_flow; printf 'hang' > "$case_dir/adb/screenrecord"
+t0=$SECONDS; run_flow "$case_dir/flow.json" YUKTI_RECORD=1 YUKTI_RECORD_WAIT_S=1; took=$((SECONDS - t0))
+begin "video: a recorder that does not stop is killed after its wait, and the flow still has its result"
+status_is 1; has res/flow.xml "not on screen"; has res/flow.xml "screen: flow-fail.png"
+has res/flow.xml "video: the recorder did not stop in 1 s and was killed - its last part may not play"
+[ "$took" -lt 20 ] || no "the run took ${took}s - the wait was not bounded"
+verdict
+
+dev_case rec-stop-hang
+rec_flow; printf 'hang' > "$case_dir/adb/screenrecord"; touch "$case_dir/adb/pkill-hang"
+run_flow "$case_dir/flow.json" YUKTI_RECORD=1 YUKTI_RECORD_WAIT_S=5
+begin "video: a device that does not answer the stop holds it no more than the wait and 7 s"
+status_is 1; has res/flow.xml "not on screen"; has res/flow.xml "screen: flow-fail.png"
+has res/flow.xml "video: the recorder did not stop in 5 s and was killed"
+# Counted by turns of the loop, each signal that hangs 3 s stretched the stop of
+# a 5 s wait past 20 s; counted by the clock it is 5 + 7 at most.
+stop_s="$(sed -n 's/.*the recording took \([0-9]*\) s to stop.*/\1/p' "$case_dir/res/flow.xml" | head -1)"
+[ -n "$stop_s" ] && [ "$stop_s" -le 12 ] || no "the stop took '${stop_s}' s - wanted 12 at most"
+verdict
+
+dev_case rec-pull-hang
+rec_flow; touch "$case_dir/adb/pull-hang"
+t0=$SECONDS; run_flow "$case_dir/flow.json" YUKTI_RECORD=1 YUKTI_RECORD_PULL_S=1; took=$((SECONDS - t0))
+begin "video: a part that does not come off the device is a line, and the result is written"
+status_is 1; has res/flow.xml "not on screen"; has res/flow.xml "screen: flow-fail.png"
+has res/flow.xml "video part 1 not kept: no answer in 1 s"; file_absent res/flow-fail.mp4
+[ "$took" -lt 20 ] || no "the run took ${took}s - the transfer was not bounded"
+verdict
+
+for sig in TERM:143 INT:130; do
+  dev_case rec-signal-${sig%%:*}
+  screen "$case_dir/adb/dump-1.xml" "$(node TextView title Today)"
+  flow_file "$case_dir/flow.json" '{ "do": "waitForId", "value": "title", "timeout": 1 }' '{ "do": "wait", "value": "30" }'
+  YUKTI_RECORD=1 cut_flow "${sig%%:*}" "$case_dir/flow.json"
+  begin "video: a flow stopped by SIG${sig%%:*} keeps its film, finished - the signal does not cut the recorder"
+  status_is "${sig#*:}"; has res/flow.xml '<property name="outcome" value="failed"/>'
+  file_full res/flow-fail.mp4; has res/flow-fail.mp4 "moov"; has res/flow.xml "video: flow-fail.mp4"
+  [ "$(grep -c 'screenrecord --time-limit' "$case_dir/adb/log")" = 1 ] || no "screenrecord was started $(grep -c 'screenrecord --time-limit' "$case_dir/adb/log") times, wanted once"
+  verdict
+done
+
+dev_case rec-signal-twice
+screen "$case_dir/adb/dump-1.xml" "$(node TextView title Today)"; printf 'hang' > "$case_dir/adb/screenrecord"
+flow_file "$case_dir/flow.json" '{ "do": "waitForId", "value": "title", "timeout": 1 }' '{ "do": "wait", "value": "30" }'
+YUKTI_RECORD=1 YUKTI_RECORD_WAIT_S=4 cut_flow INT "$case_dir/flow.json" TERM
+begin "video: a second signal during the stop does not cut the result - JUnit written, failed by the first"
+status_is 130; has res/flow.xml '<property name="outcome" value="failed"/>'
+has res/flow.xml "stopped by SIGINT before the flow finished"; has res/flow.xml "screen: flow-fail.png"
+has res/flow.xml "video: the recorder did not stop in 4 s and was killed"
+verdict
+
+dev_case rec-typo
+flow_file "$case_dir/flow.json" '{ "do": "wait", "value": "1" }'
+expect "video: YUKTI_RECORD=yes is refused, not taken for off" 1 "YUKTI_RECORD='yes' - 1 films every flow" \
+  env YUKTI_RECORD=yes YUKTI_PLATFORM=android "$YUKTI" flow "$case_dir/flow.json"
+expect "video: flow --check refuses YUKTI_RECORD=yes too" 1 "YUKTI_RECORD='yes'" \
+  env YUKTI_RECORD=yes "$YUKTI" flow --check "$case_dir/flow.json"
+expect "video: a time that is not a number is refused" 1 "YUKTI_RECORD_WAIT_S='ten' - a whole number of seconds" \
+  env YUKTI_RECORD=1 YUKTI_RECORD_WAIT_S=ten "$YUKTI" flow --check "$case_dir/flow.json"
+expect "video: a time with a leading zero is refused - the shell would read 08 as octal" 1 "YUKTI_RECORD_WAIT_S='08' - a whole number of seconds, no leading zero" \
+  env YUKTI_RECORD=1 YUKTI_RECORD_WAIT_S=08 "$YUKTI" flow --check "$case_dir/flow.json"
+expect "video: a bit rate written as 4M is refused - not every Android reads it" 1 "YUKTI_RECORD_BIT_RATE='4M' - bits per second, a whole number" \
+  env YUKTI_RECORD=1 YUKTI_RECORD_BIT_RATE=4M "$YUKTI" flow --check "$case_dir/flow.json"
+expect "video: a bit rate of 0 is refused" 1 "YUKTI_RECORD_BIT_RATE='0' - bits per second" \
+  env YUKTI_RECORD=1 YUKTI_RECORD_BIT_RATE=0 "$YUKTI" flow --check "$case_dir/flow.json"
+
+dev_case rec-bit-rate
+rec_flow; run_flow "$case_dir/flow.json" YUKTI_RECORD=1 YUKTI_RECORD_BIT_RATE=2000000
+begin "video: YUKTI_RECORD_BIT_RATE reaches screenrecord"
+status_is 1; has adb/log "shell screenrecord --time-limit 180 --bit-rate 2000000"; file_full res/flow-fail.mp4
+verdict
+
+dev_case rec-check
+rec_flow
+env -u ANDROID_SDK_ROOT ANDROID_HOME="$ROOT/tests/fake-sdk" FAKE_ADB_DIR="$case_dir/adb" YUKTI_RECORD=1 \
+  "$YUKTI" flow --check "$case_dir/flow.json" > "$case_dir/out.txt" 2>&1; run_status=$?
+begin "video: flow --check films nothing"
+status_is 0; lacks adb/log "screenrecord"; has out.txt "flow checks out"
+verdict
+
+
 # A tap by coordinates reads no tree. The tree that is kept was read by the
 # step before it, and the result says so instead of passing it off as the
 # screen of the failure.
@@ -10572,6 +10769,28 @@ an empty timeout|{ "do": "assertNumber", "value": "Steps", "equals": 9, "timeout
 too many digits|{ "do": "assertNumber", "value": "Steps", "equals": 100000000000000000000 }|"equals" is 100000000000000000000 - at most 15 digits either side of the point
 long text number|{ "do": "assertNumber", "value": "Steps", "between": [1, "1234567890123456"] }|"between" is '1234567890123456' - it has to be a number, written with a point for a fraction, at most 15 digits either side of it
 CASES
+
+# ── a video of the flow (#115), continued: the cases whose helpers are declared
+# above - iOS, and a preparation that blocked the flow ───────────────────────
+ios_case rec-ios
+mkdir -p "$case_dir/xcrun"
+tree "$case_dir/idb/desc-1.json" "$(itext name 100 '"Ada"')"
+flow_file "$case_dir/flow.json" '{ "do": "waitForId", "value": "missing", "timeout": 1 }'
+run_ios "$case_dir/flow.json" PATH="$ROOT/tests/fake-sdk/xcrun-bin:$ROOT/tests/fake-sdk/stacks-bin:$ROOT/tests/fake-sdk/idb-bin:$PATH" \
+  FAKE_XCRUN_DIR="$case_dir/xcrun" YUKTI_RECORD=1 YUKTI_RECORD_WAIT_S=2
+begin "video on iOS: simctl gets SIGINT back, finishes the file, and the failed flow keeps it"
+status_is 1; has xcrun/log "simctl io FAKE-UDID recordVideo --codec=h264 --force"
+file_full res/flow-fail.mp4; has res/flow-fail.mp4 "moov"; has res/flow.xml "video: flow-fail.mp4"
+lacks res/flow.xml "did not stop"
+verdict
+
+fx_case rec-blocked
+fx_flow; answer fresh-account 500 '{"detail": "server error"}'; answer delete-account 200 '{}'
+run_fx "$case_dir/flow.json" FX_TOKEN=synthetic-token YUKTI_RECORD=1
+fx_end
+begin "video: a flow whose preparation blocked it films nothing - none of its steps ran"
+status_is 0; lacks adb/log "screenrecord"; file_absent res/flow-fail.mp4
+verdict
 
 nf="$(not_found)"; [ -z "$nf" ] || { fail=$((fail + 1)); printf 'FAIL after the last case\n     %s\n' "$nf"; }
 printf '\n%d passed, %d failed\n' "$pass" "$fail"

@@ -6693,6 +6693,63 @@ for line in read(rec + ".threads").split("\n"):
         a, _, b = text.partition("\t")
         try: tafter = max(0.0, float(b) - float(a))
         except ValueError: pass
+# The film of the flow (#115): the parts the recorder started, in order. A
+# failed flow keeps them beside its screenshot - taken off the device here,
+# after the screenshot, so the screenshot is not held up by the transfer - and
+# any other flow only removes them. Each part gets YUKTI_RECORD_PULL_S, all of
+# them together twice that; what could not be kept is a line, never the failure.
+PULL_S = int(os.environ.get("YUKTI_RECORD_PULL_S") or 60)
+
+def bounded(cmd, limit):
+    import subprocess
+    try:
+        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=limit)
+    except subprocess.TimeoutExpired: return "no answer in %d s" % limit
+    except OSError as e: return "%s: %s" % (cmd[0], e.strerror or e)
+    return "" if r.returncode == 0 else "%s exited with status %d" % (cmd[0], r.returncode)
+
+def video(keep):
+    parts, vnotes, files, dev, took = [], [], [], "", None
+    man = read(rec + ".video")
+    if not man: return files, vnotes
+    for line in man.split("\n"):
+        k, _, v = line.partition("\t")
+        if k == "part" and v: parts.append(v)
+        elif k == "note" and v: vnotes.append("video: " + v)
+        elif k == "dev": dev = v
+        elif k == "stop":
+            a, _, b = v.partition("\t"); took = max(0.0, num(b) - num(a))
+    if keep and parts:
+        import shutil
+        os.makedirs(outdir, exist_ok=True)
+        end = time.time() + 2 * PULL_S
+        for i, p in enumerate(parts, 1):
+            dst = os.path.join(outdir, stem + ("-fail-%d.mp4" % i if len(parts) > 1 else "-fail.mp4"))
+            left = end - time.time()
+            if left <= 0: why = "no time left to take it off the device"
+            elif plat == "android": why = bounded(["adb", "pull", p, dst], min(PULL_S, left))
+            else:
+                why = ""
+                try: shutil.move(p, dst)
+                except OSError as e: why = "not written (%s)" % (e.strerror or e)
+            if not why and os.path.isfile(dst) and os.path.getsize(dst) == 0: why = "the file came back empty"
+            if why:
+                try: os.remove(dst)
+                except OSError: pass
+                vnotes.append("video part %d not kept: %s" % (i, why))
+            else: files.append(dst)
+    if plat == "android" and dev:
+        why = bounded(["adb", "shell", "rm -f %s-*.mp4" % dev], CAPTURE_S)
+        if why: vnotes.append("video not removed from the device: " + why)
+    if files:
+        line = "video: " + ", ".join(os.path.basename(f) for f in files)
+        # The stop came before the screenshot; a long one is said, as the
+        # app's threads are.
+        if took is not None and took >= 1: line += " (the recording took %.0f s to stop, before the screenshot)" % took
+        vnotes.insert(0, line)
+    return files, vnotes
+
 side = []
 kind_of_app = ""
 if failing is not None or (int(num(st)) != 0 and read(cur).strip()):
@@ -6728,13 +6785,15 @@ if failing is not None or (int(num(st)) != 0 and read(cur).strip()):
             if by == 0: line += " (read before step 1)"
             elif failing is None or by != failing["i"]: line += " (read by step %d)" % by
             notes.append(line)
+    vfiles, vnotes = video(True)
+    captured.extend(vfiles); notes.extend(vnotes)
     notes.extend(tnotes); captured.extend(tfiles)
     top, kind_of_app = app_check(shot_why)
     if top: msg = top + "\n" + msg
     msg = msg + "\n" + "\n".join(notes)
     if top: notes.insert(0, top)
 else:
-    captured.extend(tfiles); side = tnotes
+    captured.extend(tfiles); side = tnotes + video(False)[1]
 
 # A typed string is a credential as often as not - the flow files take
 # ${TEST_PASSWORD} from the environment. The result file records how much was
@@ -6870,7 +6929,8 @@ PY
     warn "could not write the results file to '$RESULTS_DIR'"
   fi
   [ "$ro_n" = 0 ] || say "negative checks passed on a root-only tree: $ro_n (#201)"
-  rm -f "$FLOW_REC" "$FLOW_REC.root-only" "$FLOW_REC.acted" "$FLOW_REC.launched" "$FLOW_REC.blank-relaunched" "$FLOW_REC.blank-said" "$FLOW_REC.threads" "$FLOW_REC.threads-pids" "$FLOW_REC.read-ms" "$FLOW_REC.read-blank" "$FLOW_REC".t-* "$FLOW_CUR" "$FLOW_ERR" "$FLOW_ERR.kind" "$FLOW_ERR.teardown" "$FLOW_TREE" "$FLOW_TREE.step"; FLOW_REC=""; unset YUKTI_T_LOOKUP
+  rm -f "$FLOW_REC" "$FLOW_REC.root-only" "$FLOW_REC.acted" "$FLOW_REC.launched" "$FLOW_REC.blank-relaunched" "$FLOW_REC.blank-said" "$FLOW_REC.threads" "$FLOW_REC.threads-pids" "$FLOW_REC.read-ms" "$FLOW_REC.read-blank" "$FLOW_REC".t-* "$FLOW_CUR" "$FLOW_ERR" "$FLOW_ERR.kind" "$FLOW_ERR.teardown" "$FLOW_TREE" "$FLOW_TREE.step" "$FLOW_REC.video"; FLOW_REC=""; unset YUKTI_T_LOOKUP
+  [ -z "$VID_DIR" ] || rm -rf "$VID_DIR"; VID_DIR=""
   return 0
 }
 
@@ -7253,6 +7313,127 @@ flow_skip(){ local n="${1:-1}" why="$2" i=0 d v xx yy mm tt dd ee ss si wc ws bx
     skipped "step $FLOW_IDX '$d'${tl:+ \"$tl\"} skipped: $why"
     printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$FLOW_IDX" "$d" "$(step_said "$d" "$v")" "$t" "$t" "" "$why" "${ss//[$'\n\r']/ }" "$tl" "${FLOW_SKIP_KIND:-}" >> "$FLOW_REC"
   done; }
+# ── a video of the flow (#115) ───────────────────────────────────────────────
+# YUKTI_RECORD=1 films every flow and keeps the film of a failed one, beside
+# its screenshot; 0 or unset films nothing. The flag is read in --check too, so
+# a typo is refused before a suite runs instead of silently filming nothing.
+# The numbers have defaults made for a device and are open for the cases:
+# YUKTI_RECORD_PART_S - the length of one part on Android (screenrecord stops by
+# itself at 180 s, so the next part starts); YUKTI_RECORD_SHORT_S - a part that
+# ended sooner than this was not recording, and no next part is started;
+# YUKTI_RECORD_WAIT_S - how long the recorder gets to finish its file once told
+# to stop; YUKTI_RECORD_PULL_S - how long one part gets to come off the device;
+# YUKTI_RECORD_BIT_RATE - the bit rate of screenrecord on Android, in bits per
+# second, 4000000 when unset (its own default is 20 Mbit/s since Android 8.1 -
+# up to 150 MB a minute of a moving screen; 4 Mbit/s is 30 MB at most).
+VID_PID=""; VID_DIR=""; VID_MAX=20
+vid_flag(){ local v
+  case "${YUKTI_RECORD:-}" in ""|0|1) ;;
+    *) die "YUKTI_RECORD='$YUKTI_RECORD' - 1 films every flow and keeps the film of a failed one, 0 or unset films nothing";; esac
+  for v in YUKTI_RECORD_PART_S YUKTI_RECORD_SHORT_S YUKTI_RECORD_WAIT_S YUKTI_RECORD_PULL_S; do
+    # A leading zero is refused too: the shell reads 08 as octal and stops.
+    case "${!v:-}" in ""|*[!0-9]*|0?*) [ -z "${!v:-}" ] || die "$v='${!v}' - a whole number of seconds, no leading zero";; esac
+  done
+  # Bits per second, not "4M": the short form is not read by every Android.
+  case "${YUKTI_RECORD_BIT_RATE:-}" in *[!0-9]*|0*)
+    die "YUKTI_RECORD_BIT_RATE='$YUKTI_RECORD_BIT_RATE' - bits per second, a whole number with no leading zero, e.g. 4000000";; esac; }
+# bounded <seconds> <command>... - the command with no input and no output, and
+# a limit: a device that stopped answering must not hold the result of a flow.
+# 124 when the limit was reached. Python, because a Mac has no `timeout`.
+bounded(){ local s="$1"; shift
+  "$PY" - "$s" "$@" <<'PY'
+import subprocess, sys
+try:
+    r = subprocess.run(sys.argv[2:], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=float(sys.argv[1]))
+except subprocess.TimeoutExpired: sys.exit(124)
+except OSError: sys.exit(127)
+sys.exit(r.returncode)
+PY
+}
+# What the recorder did goes to $FLOW_REC.video, one line each, for the result:
+# "part <path>" for every file started, "dev <prefix>" for the files on an
+# Android device, "note <text>" for what went wrong, "stop <t0> <t1>" for the
+# time the stop took.
+vid_start(){ local dev
+  VID_DIR="$(mktemp -d)" || { VID_DIR=""; return 0; }
+  : > "$FLOW_REC.video"
+  if is_android; then apaths
+    dev="/data/local/tmp/yukti-rec-$$"
+    printf 'dev\t%s\n' "$dev" >> "$FLOW_REC.video"
+    # Parts a killed run left behind: nothing else would ever remove them.
+    bounded 10 adb shell 'rm -f /data/local/tmp/yukti-rec-*.mp4' || true
+    # The loop and its adb ignore the signals that stop a flow from outside -
+    # timeout and Ctrl+C reach the whole group - so the part being written is
+    # finished by the stop below and not cut by the signal. screenrecord stops
+    # at its time limit with status 0, and then the next part starts. A part
+    # that failed, or ended sooner than any limit, means the recorder is not
+    # recording: no next part, one note, the flow goes on.
+    ( set +e; trap '' TERM INT HUP
+      short="${YUKTI_RECORD_SHORT_S:-5}" n=0
+      while [ ! -e "$VID_DIR/stop" ]; do
+        n=$((n + 1))
+        if [ "$n" -gt "$VID_MAX" ]; then
+          printf 'note\t%d parts recorded - the rest of the flow is not\n' "$VID_MAX"; break; fi
+        printf 'part\t%s-%d.mp4\n' "$dev" "$n"
+        t0=$SECONDS
+        adb shell screenrecord --time-limit "${YUKTI_RECORD_PART_S:-180}" --bit-rate "${YUKTI_RECORD_BIT_RATE:-4000000}" "$dev-$n.mp4" </dev/null >/dev/null 2>"$VID_DIR/err"
+        rc=$?
+        [ ! -e "$VID_DIR/stop" ] || break
+        if [ "$rc" != 0 ]; then
+          printf 'note\tscreenrecord exited with status %d on part %d%s - no more parts\n' "$rc" "$n" \
+            "$(head -1 "$VID_DIR/err" 2>/dev/null | tr -d '\r\t' | sed 's/^./: &/')"; break; fi
+        if [ $((SECONDS - t0)) -lt "$short" ]; then
+          printf 'note\tpart %d ended after %d s - the recorder is not recording, no more parts\n' "$n" $((SECONDS - t0)); break; fi
+      done ) </dev/null >> "$FLOW_REC.video" 2>/dev/null &
+  else
+    printf 'part\t%s\n' "$VID_DIR/1.mp4" >> "$FLOW_REC.video"
+    # A command started with & in a script ignores SIGINT, and simctl that
+    # ignores it never finishes its file: the default is put back before simctl
+    # starts. The signals that stop a flow from outside are ignored instead, as
+    # on Android. Written, not measured: there is no Mac in CI.
+    "$PY" -c 'import os, signal, sys
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+signal.signal(signal.SIGTERM, signal.SIG_IGN); signal.signal(signal.SIGHUP, signal.SIG_IGN)
+os.execvp(sys.argv[1], sys.argv[1:])' xcrun simctl io "$(U)" recordVideo --codec=h264 --force "$VID_DIR/1.mp4" \
+      </dev/null >/dev/null 2>"$VID_DIR/err" &
+  fi
+  VID_PID=$!; }
+# The stop comes first in the EXIT trap: the film ends where the flow ended,
+# before the teardown changes the screen and before the screenshot. SIGINT
+# makes screenrecord and simctl write the end of the file - a file cut by any
+# other signal does not play - and the stop waits for it. On Android a part may
+# start between the stop file and the signal, so the signal is sent again every
+# second. A recorder that does not finish in YUKTI_RECORD_WAIT_S is killed and
+# the result says its last part may not play. The wait is counted by the clock,
+# not by turns of the loop: each signal may take up to 3 s on a device that does
+# not answer, so the whole stop is bounded by the wait plus 7 s. The files come
+# off the device in flow_results, after the screenshot.
+vid_interrupt(){ if is_android; then bounded 3 adb shell pkill -INT screenrecord || true
+  else kill -INT "$VID_PID" 2>/dev/null || true; fi; }
+vid_stop(){ local t0 i=0 w="${YUKTI_RECORD_WAIT_S:-10}" end
+  [ -n "${VID_PID:-}" ] || return 0
+  t0="$(now)"; : > "$VID_DIR/stop"
+  # SECONDS counts whole seconds: +1 makes the wait at least w, never less.
+  end=$((SECONDS + 10#$w + 1))
+  while [ "$SECONDS" -lt "$end" ] && kill -0 "$VID_PID" 2>/dev/null; do
+    [ $((i % 5)) != 0 ] || vid_interrupt
+    sleep 0.2; i=$((i + 1))
+  done
+  if kill -0 "$VID_PID" 2>/dev/null; then
+    printf 'note\tthe recorder did not stop in %d s and was killed - its last part may not play\n' "$w" >> "$FLOW_REC.video"
+    pkill -KILL -P "$VID_PID" 2>/dev/null || true; kill -KILL "$VID_PID" 2>/dev/null || true
+    ! is_android || bounded 3 adb shell pkill -KILL screenrecord || true
+  fi
+  wait "$VID_PID" 2>/dev/null || true
+  printf 'stop\t%s\t%s\n' "$t0" "$(now)" >> "$FLOW_REC.video"
+  VID_PID=""; }
+flow_signal(){
+  # A second signal while the EXIT trap writes the result would cut it: no
+  # JUnit, no film. From the first one on, they are all ignored.
+  trap '' TERM INT HUP
+  printf 'stopped by SIG%s before the flow finished (a time limit, Ctrl+C or a cancelled job)\n' "$1" > "$FLOW_ERR" 2>/dev/null || true
+  exit $((128 + $2)); }
 flow(){
   FLOW_CUT=""
   # --check builds the flow and stops there: every step is read, resolved and
@@ -7276,7 +7457,7 @@ flow(){
     esac
   done
   [ -n "$args" ] || die "usage: yukti flow [--check] <file.json>"
-  local f="$args" st; [ -f "$f" ] || die "no flow file '$f'"; paths
+  local f="$args" st; [ -f "$f" ] || die "no flow file '$f'"; paths; vid_flag
   FLOW_FILE="$f"; FLOW_IDX=0; FLOW_ART=""
   FLOW_BOUND="$(mktemp)"; FLOW_BLOCKED=""; FLOW_TEARS=0; FLOW_TZ_READ=""; FLOW_PLAT_KIND=""
   if [ "$chk" = 1 ]; then
@@ -7289,8 +7470,13 @@ flow(){
     # Nothing ran, so nothing is reported: a JUnit file written by --check would
     # say a flow passed on a machine that never had a device.
     # The teardown goes first: it runs whatever the outcome, and what it says
-    # belongs in the results.
-    trap 'FLOW_ST=$?; flow_teardown || true; flow_results $FLOW_ST; read_summary || true; run_dir_cleanup; rm -f "$FLOW_BOUND" "$FLOW_BOUND.err" "$FLOW_BOUND.stand"' EXIT
+    # belongs in the results. Only the stop of a recording comes before it.
+    trap 'FLOW_ST=$?; vid_stop || true; flow_teardown || true; flow_results $FLOW_ST; read_summary || true; run_dir_cleanup; rm -f "$FLOW_BOUND" "$FLOW_BOUND.err" "$FLOW_BOUND.stand"' EXIT
+    # A flow stopped from outside (#250) - a time limit, Ctrl+C, a cancelled CI
+    # job - reached the EXIT trap with $? = 0 and was written down as passed,
+    # with no step and no screenshot. The signal is turned into the exit status
+    # a shell gives it, 128 + its number, and the reason names it.
+    trap 'flow_signal TERM 15' TERM; trap 'flow_signal INT 2' INT; trap 'flow_signal HUP 1' HUP
   fi
   # Preparation (#55): checked in both modes, called only in a run, and before
   # the steps are built - a bound value reaches them like any other variable.
@@ -8187,6 +8373,8 @@ PY
     FLOW_CUT="the preparation: $FLOW_BLOCKED"
     FLOW_SKIP_KIND=blocked flow_skip 1000000 "$FLOW_BLOCKED"
   fi
+  # A flow none of whose steps runs has nothing to film.
+  if [ "$chk" = 0 ] && [ -z "$FLOW_BLOCKED" ] && [ "${YUKTI_RECORD:-0}" = 1 ]; then vid_start; fi
   # The steps are fed on FD 3, NOT stdin: steps shell out to adb/idb,
   # and `adb shell` / subprocesses read stdin — if the loop read from the same
   # pipe they'd swallow the remaining steps, so only step 1 ran (and the flow
