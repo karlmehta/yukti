@@ -1971,6 +1971,44 @@ The screenshot is NOT masked: Android shows the last character of a password for
 a moment, and an address typed into a field is on screen as typed. Treat the
 pictures as you treat the screenshots a flow takes itself.
 
+### A video of the flow
+
+`YUKTI_RECORD=1` films every flow and keeps the film of a failed one beside its
+screenshot (#115); unset or `0` films nothing. Any other value is refused, by
+`flow --check` too, so a typo does not quietly turn the films off. `--check`
+never films.
+
+- The film starts before the first step and stops first thing when the flow
+  ends - before the teardown and before the screenshot, so it ends where the
+  flow ended. A flow stopped by a time limit, Ctrl+C or a cancelled job (#250)
+  keeps its film like any failed flow.
+- Android: `screenrecord` on the device. It stops by itself after 180 seconds,
+  so the next part starts: `<flow>-fail.mp4`, or `<flow>-fail-1.mp4`,
+  `<flow>-fail-2.mp4` ... when there was more than one. At most 20 parts; a
+  second or so is lost between two parts.
+- iOS: `simctl io recordVideo`, one file. Written, not measured: there is no
+  Mac in CI.
+- The recorder is told to stop with SIGINT, which makes it write the end of the
+  file, and gets 10 seconds (`YUKTI_RECORD_WAIT_S`) to do it. One that does not
+  finish is killed, and the result says its last part may not play. The stop
+  comes before the screenshot; when it took a second or more, the result says
+  how long.
+- The parts come off the device after the screenshot, each in 60 seconds
+  (`YUKTI_RECORD_PULL_S`), all of them in twice that. A flow that passed or was
+  skipped keeps no film: its parts are removed from the device and never copied.
+  A flow blocked by its preparation, which ran none of its steps, is not filmed.
+- A recorder that does not record - no `screenrecord`, an encoder that refuses,
+  a part that ends at once - is tried once and leaves one line, `video: ...`,
+  in the result; the flow fails or passes as it would have. Parts a killed run
+  left on the device are removed when the next film starts.
+- The film, like the screenshot, is NOT masked: what was typed is on it.
+- `screenrecord` is stopped by its name. Do not run another screen recorder on
+  the same device while `YUKTI_RECORD=1` is on - the stop ends both.
+
+The CI template (`examples/ci/yukti-qa.yml`) records differently: one video of
+the whole run, iOS only, stopped with `kill`. It is left as it is; with
+`YUKTI_RECORD=1` the failed flow's own film is in the results directory.
+
 ### A step that only runs sometimes
 
 `"when"` on a step, or on an `include`, says under which conditions it runs:

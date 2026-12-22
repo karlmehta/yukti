@@ -6,6 +6,10 @@
 #   launchctl      what `simctl spawn <udid> launchctl list` prints
 # `simctl privacy` answers yes unless `privacy-refuses` is there (#51).
 # `simctl io <udid> screenshot <path>` writes a small PNG. Every call is logged.
+# `simctl io <udid> recordVideo --codec=h264 --force <path>` (#115) writes the
+# file and, on SIGINT, its end ("moov") - but only when it started with SIGINT
+# not ignored, as simctl would: a recorder started with & in a script that did
+# not put the default back never finishes, and stops after 60 s regardless.
 # The app in front (#53): `simctl get_app_container <udid> <bundle> app` prints
 # the path in `container`; `simctl launch` takes the fake idb's home screen away
 # ($FAKE_IDB_DIR/home), except for as many launches as `launch-misses` counts,
@@ -19,7 +23,17 @@ d = os.environ["FAKE_XCRUN_DIR"]
 args = sys.argv[1:]
 with open(os.path.join(d, "log"), "a") as fh:
     fh.write(" ".join(args) + "\n")
-if args[:2] == ["simctl", "io"] and len(args) == 5 and args[3] == "screenshot":
+if args[:2] == ["simctl", "io"] and len(args) == 7 and args[3] == "recordVideo":
+    import signal, time
+    with open(args[6], "w") as fh: fh.write("ftyp ios\n")
+    def finish(*_):
+        with open(args[6], "a") as fh: fh.write("moov\n")
+        sys.exit(0)
+    if signal.getsignal(signal.SIGINT) is not signal.SIG_IGN: signal.signal(signal.SIGINT, finish)
+    t = time.time()
+    while time.time() - t < 60: time.sleep(0.05)
+    sys.exit(0)
+elif args[:2] == ["simctl", "io"] and len(args) == 5 and args[3] == "screenshot":
     with open(args[4], "wb") as fh: fh.write(b"\x89PNG\r\n\x1a\n" + b"\0" * 32)
 elif args[:2] == ["simctl", "privacy"] and len(args) == 6:
     # #51: `privacy-refuses` holds what simctl says when it refuses.

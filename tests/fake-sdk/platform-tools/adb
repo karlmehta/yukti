@@ -60,6 +60,17 @@
 # (#63) launch and expect the app to stay gone.
 # `am force-stop <app>` empties `app-pid`, unless `stop-ignored` is there. `pm list packages` lists `packages`.
 #
+# The screen recorder (#115): `shell screenrecord --time-limit <s> <path>` writes
+# the part in the directory `device` - its name, without the path - and stops
+# after <s> seconds, or when `shell pkill -INT screenrecord` reaches it, and
+# only then writes "moov", the end of the file; a part without it is one that
+# was cut. The signals of the host's process group do not stop it, as they do
+# not reach a recorder on the device: the stop is a different signal (SIGUSR1)
+# sent by the fake pkill. `screenrecord` holds "fail" (exits 1 at once, nothing
+# written) or "hang" (never finishes its file); `rec-finish` the seconds the
+# end of the file takes after the stop (0.5 when absent). `pull <path> <dst>`
+# copies a part from `device`, or never answers when `pull-hang` is there;
+# `shell rm -f <prefix>-*.mp4` removes the parts that match.
 # `dumpsys input_method` answers that no keyboard is up, unless the file
 # `keyboard` is there; the escape key (111) removes it, and so does Back (4)
 # unless the file `back-stays` is there. `kb-reads` overrides the answer, one
@@ -210,6 +221,39 @@ elif line == "shell wm density":
     import select
     if not sys.stdin.isatty() and select.select([sys.stdin], [], [], 0.2)[0]: sys.stdin.read()
     if not has("no-density"): print("Physical density: 420")
+elif args[:2] == ["shell", "screenrecord"] and len(args) == 5 and args[2] == "--time-limit":
+    import signal
+    dev = path("device"); os.makedirs(dev, exist_ok=True)
+    part = os.path.join(dev, os.path.basename(args[4]))
+    mode = read("screenrecord").strip()
+    if mode == "fail":
+        sys.stderr.write("ERROR: unable to create video encoder\n"); sys.exit(1)
+    with open(part, "w") as fh: fh.write("ftyp part\n")
+    write("screenrecord.pid", str(os.getpid()))
+    def finish(*_):
+        time.sleep(float(read("rec-finish", "0.5") or 0.5))
+        with open(part, "a") as fh: fh.write("moov\n")
+        sys.exit(0)
+    if mode == "hang": signal.signal(signal.SIGUSR1, signal.SIG_IGN); time.sleep(60); sys.exit(0)
+    signal.signal(signal.SIGUSR1, finish)
+    t = time.time()
+    while time.time() - t < min(float(args[3]), 60): time.sleep(0.05)
+    finish()
+elif args[:3] == ["shell", "pkill", "-INT"] or args[:3] == ["shell", "pkill", "-KILL"]:
+    import signal
+    try: os.kill(int(read("screenrecord.pid").strip()), signal.SIGUSR1 if args[2] == "-INT" else signal.SIGKILL)
+    except (ValueError, OSError): sys.exit(1)
+elif args[:1] == ["pull"] and len(args) == 3:
+    if has("pull-hang"): time.sleep(120)
+    import shutil
+    try: shutil.copyfile(os.path.join(path("device"), os.path.basename(args[1])), args[2])
+    except OSError:
+        sys.stderr.write("adb: error: remote object '%s' does not exist\n" % args[1]); sys.exit(1)
+elif len(args) == 2 and args[0] == "shell" and args[1].startswith("rm -f /data/local/tmp/"):
+    import fnmatch
+    pat = os.path.basename(args[1][len("rm -f "):])
+    for n in (os.listdir(path("device")) if os.path.isdir(path("device")) else []):
+        if fnmatch.fnmatch(n, pat): os.remove(os.path.join(path("device"), n))
 elif args[:1] == ["devices"]:
     print("List of devices attached\nemulator-5554\tdevice\n")
 elif args == ["get-serialno"]:
