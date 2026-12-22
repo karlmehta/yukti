@@ -1986,11 +1986,14 @@ never films.
   so the next part starts: `<flow>-fail.mp4`, or `<flow>-fail-1.mp4`,
   `<flow>-fail-2.mp4` ... when there was more than one. At most 20 parts; a
   second or so is lost between two parts.
-- iOS: `simctl io recordVideo`, one file. Written, not measured: there is no
-  Mac in CI.
+- iOS: `simctl io recordVideo`, one file.
+- Written, not run on a device: the cases run on the fake `adb` and `xcrun` of
+  `tests/fake-sdk`, on both platforms. A recording has not been taken on an
+  Android device or emulator, nor on a Mac.
 - The recorder is told to stop with SIGINT, which makes it write the end of the
   file, and gets 10 seconds (`YUKTI_RECORD_WAIT_S`) to do it. One that does not
-  finish is killed, and the result says its last part may not play. The stop
+  finish is killed, and the result says its last part may not play. A device
+  that does not answer the stop can hold it about 7 seconds longer than that. The stop
   comes before the screenshot; when it took a second or more, the result says
   how long.
 - The parts come off the device after the screenshot, each in 60 seconds

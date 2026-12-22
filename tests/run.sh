@@ -289,13 +289,34 @@ verdict
 # ── a flow stopped from outside (#250) ───────────────────────────────────────
 # A time limit, Ctrl+C or a cancelled CI job stops the flow with a signal. The
 # EXIT trap used to see $? = 0 and the JUnit file said passed, with no step and
-# no screenshot. timeout signals the whole group, the step's sleep included, as
-# a suite's per-flow limit does. --preserve-status gives the engine's own
-# status: 128 + the signal.
-cut_flow(){ local sig="$1" f="$2"
+# no screenshot. The signal goes to the flow's whole group, the step's sleep
+# included, as a suite's per-flow limit does - and only once the first step has
+# passed, so it always lands in the second one. Python, not timeout: a Mac has
+# no GNU timeout, and a flow started with & from bash would ignore SIGINT.
+# run_status is the engine's own status: 128 + the signal.
+cut_flow(){ local sig="$1" f="$2" again="${3:-}"
   env -u ANDROID_SDK_ROOT -u YUKTI_VARIANT -u YUKTI_CONFIG ANDROID_HOME="$ROOT/tests/fake-sdk" YUKTI_PLATFORM=android YUKTI_HELPER=0 \
     FAKE_ADB_DIR="$case_dir/adb" YUKTI_RESULTS_DIR="$case_dir/res" TMPDIR="$case_dir/tmp" \
-    timeout --preserve-status -s "$sig" 3 "$YUKTI" flow "$f" > "$case_dir/out" 2>&1
+    python3 - "$sig" "$again" "$case_dir/out" "$YUKTI" flow "$f" <<'PY'
+import os, signal, subprocess, sys, threading, time
+sig = getattr(signal, "SIG" + sys.argv[1])
+again = getattr(signal, "SIG" + sys.argv[2]) if sys.argv[2] else None
+out = open(sys.argv[3], "wb")
+p = subprocess.Popen(sys.argv[4:], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                     stderr=subprocess.STDOUT, start_new_session=True)
+# A flow that never reaches the mark must not hold the run.
+threading.Timer(30, lambda: os.killpg(p.pid, signal.SIGKILL)).start()
+sent = False
+for line in p.stdout:
+    out.write(line); out.flush()
+    if not sent and b"on screen at" in line:
+        time.sleep(0.3); os.killpg(p.pid, sig); sent = True
+        # A second signal while the stop is still waiting for the recorder.
+        if again: time.sleep(1.5); os.killpg(p.pid, again)
+p.wait()
+if not sent: out.write(b"cut_flow: the first step never passed - no signal sent\n")
+os._exit(p.returncode if p.returncode >= 0 else 128 - p.returncode)
+PY
   run_status=$?
   sed $'s/\033\\[[0-9;]*m//g' "$case_dir/out" > "$case_dir/out.txt"; }
 for sig in TERM:143 INT:130 HUP:129; do
@@ -388,6 +409,18 @@ has res/flow.xml "video: the recorder did not stop in 1 s and was killed - its l
 [ "$took" -lt 20 ] || no "the run took ${took}s - the wait was not bounded"
 verdict
 
+dev_case rec-stop-hang
+rec_flow; printf 'hang' > "$case_dir/adb/screenrecord"; touch "$case_dir/adb/pkill-hang"
+run_flow "$case_dir/flow.json" YUKTI_RECORD=1 YUKTI_RECORD_WAIT_S=5
+begin "video: a device that does not answer the stop holds it no more than the wait and 7 s"
+status_is 1; has res/flow.xml "not on screen"; has res/flow.xml "screen: flow-fail.png"
+has res/flow.xml "video: the recorder did not stop in 5 s and was killed"
+# Counted by turns of the loop, each signal that hangs 3 s stretched the stop of
+# a 5 s wait past 20 s; counted by the clock it is 5 + 7 at most.
+stop_s="$(sed -n 's/.*the recording took \([0-9]*\) s to stop.*/\1/p' "$case_dir/res/flow.xml" | head -1)"
+[ -n "$stop_s" ] && [ "$stop_s" -le 12 ] || no "the stop took '${stop_s}' s - wanted 12 at most"
+verdict
+
 dev_case rec-pull-hang
 rec_flow; touch "$case_dir/adb/pull-hang"
 t0=$SECONDS; run_flow "$case_dir/flow.json" YUKTI_RECORD=1 YUKTI_RECORD_PULL_S=1; took=$((SECONDS - t0))
@@ -409,6 +442,16 @@ for sig in TERM:143 INT:130; do
   verdict
 done
 
+dev_case rec-signal-twice
+screen "$case_dir/adb/dump-1.xml" "$(node TextView title Today)"; printf 'hang' > "$case_dir/adb/screenrecord"
+flow_file "$case_dir/flow.json" '{ "do": "waitForId", "value": "title", "timeout": 1 }' '{ "do": "wait", "value": "30" }'
+YUKTI_RECORD=1 YUKTI_RECORD_WAIT_S=4 cut_flow INT "$case_dir/flow.json" TERM
+begin "video: a second signal during the stop does not cut the result - JUnit written, failed by the first"
+status_is 130; has res/flow.xml '<property name="outcome" value="failed"/>'
+has res/flow.xml "stopped by SIGINT before the flow finished"; has res/flow.xml "screen: flow-fail.png"
+has res/flow.xml "video: the recorder did not stop in 4 s and was killed"
+verdict
+
 dev_case rec-typo
 flow_file "$case_dir/flow.json" '{ "do": "wait", "value": "1" }'
 expect "video: YUKTI_RECORD=yes is refused, not taken for off" 1 "YUKTI_RECORD='yes' - 1 films every flow" \
@@ -417,6 +460,8 @@ expect "video: flow --check refuses YUKTI_RECORD=yes too" 1 "YUKTI_RECORD='yes'"
   env YUKTI_RECORD=yes "$YUKTI" flow --check "$case_dir/flow.json"
 expect "video: a time that is not a number is refused" 1 "YUKTI_RECORD_WAIT_S='ten' - a whole number of seconds" \
   env YUKTI_RECORD=1 YUKTI_RECORD_WAIT_S=ten "$YUKTI" flow --check "$case_dir/flow.json"
+expect "video: a time with a leading zero is refused - the shell would read 08 as octal" 1 "YUKTI_RECORD_WAIT_S='08' - a whole number of seconds, no leading zero" \
+  env YUKTI_RECORD=1 YUKTI_RECORD_WAIT_S=08 "$YUKTI" flow --check "$case_dir/flow.json"
 
 dev_case rec-check
 rec_flow

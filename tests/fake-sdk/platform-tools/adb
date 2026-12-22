@@ -70,6 +70,8 @@
 # written) or "hang" (never finishes its file); `rec-finish` the seconds the
 # end of the file takes after the stop (0.5 when absent). `pull <path> <dst>`
 # copies a part from `device`, or never answers when `pull-hang` is there;
+# `shell pkill ...` never answers when `pkill-hang` is there (a device that
+# stopped answering in the middle of the stop);
 # `shell rm -f <prefix>-*.mp4` removes the parts that match.
 # `dumpsys input_method` answers that no keyboard is up, unless the file
 # `keyboard` is there; the escape key (111) removes it, and so does Back (4)
@@ -241,6 +243,7 @@ elif args[:2] == ["shell", "screenrecord"] and len(args) == 5 and args[2] == "--
     finish()
 elif args[:3] == ["shell", "pkill", "-INT"] or args[:3] == ["shell", "pkill", "-KILL"]:
     import signal
+    if has("pkill-hang"): time.sleep(60)
     try: os.kill(int(read("screenrecord.pid").strip()), signal.SIGUSR1 if args[2] == "-INT" else signal.SIGKILL)
     except (ValueError, OSError): sys.exit(1)
 elif args[:1] == ["pull"] and len(args) == 3:

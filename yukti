@@ -7328,7 +7328,8 @@ vid_flag(){ local v
   case "${YUKTI_RECORD:-}" in ""|0|1) ;;
     *) die "YUKTI_RECORD='$YUKTI_RECORD' - 1 films every flow and keeps the film of a failed one, 0 or unset films nothing";; esac
   for v in YUKTI_RECORD_PART_S YUKTI_RECORD_SHORT_S YUKTI_RECORD_WAIT_S YUKTI_RECORD_PULL_S; do
-    case "${!v:-}" in ""|*[!0-9]*) [ -z "${!v:-}" ] || die "$v='${!v}' - a whole number of seconds";; esac
+    # A leading zero is refused too: the shell reads 08 as octal and stops.
+    case "${!v:-}" in ""|*[!0-9]*|0?*) [ -z "${!v:-}" ] || die "$v='${!v}' - a whole number of seconds, no leading zero";; esac
   done; }
 # bounded <seconds> <command>... - the command with no input and no output, and
 # a limit: a device that stopped answering must not hold the result of a flow.
@@ -7398,14 +7399,18 @@ os.execvp(sys.argv[1], sys.argv[1:])' xcrun simctl io "$(U)" recordVideo --codec
 # other signal does not play - and the stop waits for it. On Android a part may
 # start between the stop file and the signal, so the signal is sent again every
 # second. A recorder that does not finish in YUKTI_RECORD_WAIT_S is killed and
-# the result says its last part may not play. The files come off the device in
-# flow_results, after the screenshot.
+# the result says its last part may not play. The wait is counted by the clock,
+# not by turns of the loop: each signal may take up to 3 s on a device that does
+# not answer, so the whole stop is bounded by the wait plus 7 s. The files come
+# off the device in flow_results, after the screenshot.
 vid_interrupt(){ if is_android; then bounded 3 adb shell pkill -INT screenrecord || true
   else kill -INT "$VID_PID" 2>/dev/null || true; fi; }
-vid_stop(){ local t0 i=0 w="${YUKTI_RECORD_WAIT_S:-10}"
+vid_stop(){ local t0 i=0 w="${YUKTI_RECORD_WAIT_S:-10}" end
   [ -n "${VID_PID:-}" ] || return 0
   t0="$(now)"; : > "$VID_DIR/stop"
-  while [ "$i" -lt $((w * 5)) ] && kill -0 "$VID_PID" 2>/dev/null; do
+  # SECONDS counts whole seconds: +1 makes the wait at least w, never less.
+  end=$((SECONDS + 10#$w + 1))
+  while [ "$SECONDS" -lt "$end" ] && kill -0 "$VID_PID" 2>/dev/null; do
     [ $((i % 5)) != 0 ] || vid_interrupt
     sleep 0.2; i=$((i + 1))
   done
@@ -7418,6 +7423,9 @@ vid_stop(){ local t0 i=0 w="${YUKTI_RECORD_WAIT_S:-10}"
   printf 'stop\t%s\t%s\n' "$t0" "$(now)" >> "$FLOW_REC.video"
   VID_PID=""; }
 flow_signal(){
+  # A second signal while the EXIT trap writes the result would cut it: no
+  # JUnit, no film. From the first one on, they are all ignored.
+  trap '' TERM INT HUP
   printf 'stopped by SIG%s before the flow finished (a time limit, Ctrl+C or a cancelled job)\n' "$1" > "$FLOW_ERR" 2>/dev/null || true
   exit $((128 + $2)); }
 flow(){
