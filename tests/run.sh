@@ -315,6 +315,7 @@ for line in p.stdout:
         if again: time.sleep(1.5); os.killpg(p.pid, again)
 p.wait()
 if not sent: out.write(b"cut_flow: the first step never passed - no signal sent\n")
+out.flush()
 os._exit(p.returncode if p.returncode >= 0 else 128 - p.returncode)
 PY
   run_status=$?

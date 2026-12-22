@@ -2001,8 +2001,8 @@ never films.
   skipped keeps no film: its parts are removed from the device and never copied.
   A flow blocked by its preparation, which ran none of its steps, is not filmed.
 - A recorder that does not record - no `screenrecord`, an encoder that refuses,
-  a part that ends at once - is tried once and leaves one line, `video: ...`,
-  in the result; the flow fails or passes as it would have. Parts a killed run
+  a part that ends at once - is tried once, and the result says why in
+  `video: ...` lines; the flow fails or passes as it would have. Parts a killed run
   left on the device are removed when the next film starts.
 - The film, like the screenshot, is NOT masked: what was typed is on it.
 - `screenrecord` is stopped by its name. Do not run another screen recorder on
