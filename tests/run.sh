@@ -133,6 +133,28 @@ expect "include: the value of a parameter reaches the fourth block" 1 \
   "step 1 'waitFor' of block 'b4.json': \"value\" contains a character the runner separates fields with" \
   env -u YUKTI_TEST_DEEP "$YUKTI" flow --check "$case_dir/flow.json"
 
+# ── a top-level key the engine does not read (#248) ──────────────────────────
+# A suite keeps its own data in a flow file next to "steps": a note for the
+# reader, the features a flow checks for a coverage report. The engine reads
+# "name", "steps", "prepare" and "teardown" and nothing else, so such a key has
+# to leave the build alone - in the flow file, in a block, and in a flow whose
+# "prepare" is read by its own reader. The step count proves the build went
+# through the steps, not only that it said yes.
+MARKS='"note": "a note for the reader", "feat": [ { "id": "F-1", "level": "covered", "by": [ { "do": "waitFor", "value": "Today" } ] } ], "owner": null'
+new_case top-key-flow
+printf '{ "name": "flow", %s, "steps": [ { "do": "wait", "value": "1" }, { "do": "waitFor", "value": "Today" } ] }\n' "$MARKS" > "$case_dir/flow.json"
+expect "top-level key: a key the engine does not read leaves the flow building" 0 " - 2 steps" check "$case_dir/flow.json"
+
+new_case top-key-block
+printf '{ "name": "block", %s, "steps": [ { "do": "waitFor", "value": "Today" } ] }\n' "$MARKS" > "$case_dir/block.json"
+flow_file "$case_dir/flow.json" '{ "do": "wait", "value": "1" }' '{ "do": "include", "value": "block.json" }'
+expect "top-level key: a block that carries one is included as it is" 0 " - 2 steps" check "$case_dir/flow.json"
+
+new_case top-key-prepare
+printf '{ "name": "flow", %s, "prepare": [ { "fixture": "fresh-account", "bind": { "YUKTI_FX_EMAIL": "email" } } ], "steps": [ { "do": "type", "value": "${YUKTI_FX_EMAIL}" } ] }\n' "$MARKS" > "$case_dir/flow.json"
+expect "top-level key: a flow with one still has its prepare read" 0 " - 1 steps" \
+  env -u YUKTI_FX_EMAIL "$YUKTI" flow --check "$case_dir/flow.json"
+
 # ── no HOME in the environment (#58) ─────────────────────────────────────────
 # Under set -u a bare $HOME at the top of the script stopped it before anything
 # ran, help and --check included, with "HOME: unbound variable".
