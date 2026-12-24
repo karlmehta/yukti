@@ -7588,6 +7588,46 @@ KV, CSEP = "\x1d", "\x1e"
 # design. A circle is refused on its own, whatever the depth.
 MAX_DEPTH = 8
 
+# The top level of a flow file (#248). A run reads "steps", and "prepare" and
+# "teardown" of the flow file itself; "name" and "note" are what Studio writes
+# into a file it saves. Any other key was skipped without a word, so "prepar"
+# passed --check and the flow ran without its preparation - and failed later,
+# somewhere else, or passed on the state another flow had left. A key a letter
+# or two off one the engine reads is refused, with the key it looks like. How
+# far is "a letter or two": two edits for "prepare" and "teardown", one for
+# "steps" - a suite's own short words ("sets", "tags", "seed") are two or three
+# edits from it, and none of them is a typo. The case is not counted:
+# "tearDown" is the same typo as "teardwon".
+TOP_KEYS = ("name", "note", "prepare", "steps", "teardown")
+TOP_NEAR = (("prepare", 2), ("steps", 1), ("teardown", 2))
+
+def edits(a, b):
+    # Edits from a to b: a letter added, dropped or changed, or two neighbours
+    # swapped - "teardwon" is one edit from "teardown", not two.
+    d = [[i + j if i * j == 0 else 0 for j in range(len(b) + 1)] for i in range(len(a) + 1)]
+    for i in range(1, len(a) + 1):
+        for j in range(1, len(b) + 1):
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1,
+                          d[i - 1][j - 1] + (a[i - 1] != b[j - 1]))
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
+    return d[-1][-1]
+
+def meant(key):
+    k = key.lower()
+    for top, most in TOP_NEAR:
+        if abs(len(k) - len(top)) <= most and edits(k, top) <= most:
+            return top
+    return None
+
+def top_keys(doc, what, pre):
+    for key in sorted(doc):
+        if key in TOP_KEYS: continue
+        top = meant(key)
+        if top:
+            fail("%s%s: %s is not a key the engine reads - did you mean \"%s\"?"
+                 % (pre, what, json.dumps(key, ensure_ascii=False), top))
+
 def load(path, what, pre=""):
     try:
         with open(path, encoding="utf-8") as fh: doc = json.load(fh)
@@ -7595,6 +7635,7 @@ def load(path, what, pre=""):
         fail("%s%s is not valid JSON: %s" % (pre, what, e))
     except OSError as e:
         fail("%s%s cannot be read: %s" % (pre, what, e))
+    if isinstance(doc, dict): top_keys(doc, what, pre)
     if not isinstance(doc, dict) or not isinstance(doc.get("steps"), list):
         fail('%s%s has no "steps" list' % (pre, what))
     if not doc["steps"]:

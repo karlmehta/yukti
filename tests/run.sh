@@ -9182,6 +9182,156 @@ expect "fixture step: a name with a slash is refused" 1 "step 1 'fixture': \"val
 flow_file "$case_dir/with.json" '{ "do": "tapText", "value": "x", "with": { "a": "b" } }'
 expect "with: still refused on a step that is not include or fixture" 1 "only include and fixture take it" check "$case_dir/with.json"
 
+# ── a flow file's top-level keys (#248) ──────────────────────────────────────
+# check_out <flow> [VAR=value...] - flow --check, the output in
+# $case_dir/out.txt and the status in $run_status, as run_flow keeps them: a
+# case about silence asserts what was NOT printed. No config unless the case
+# names one - a yukti.config.json where the tests run from is not the case's -
+# and no value for the variables the cases leave unset.
+check_out(){ local f="$1"; shift
+  env -u YUKTI_FX_EMAIL -u YUKTI_TEST_NOT_SET YUKTI_CONFIG="$case_dir/none.json" "$@" \
+    "$YUKTI" flow --check "$f" > "$case_dir/out" 2>&1
+  run_status=$?
+  sed $'s/\033\\[[0-9;]*m//g' "$case_dir/out" > "$case_dir/out.txt"; }
+# top_flow <file> <key> - a flow file with one wait step and this key beside it.
+top_flow(){ printf '{ "name": "f", "%s": [ { "fixture": "fresh-account" } ], "steps": [ { "do": "wait", "value": "1" } ] }\n' "$2" > "$1"; }
+
+new_case top-prepar
+top_flow "$case_dir/flow.json" prepar
+check_out "$case_dir/flow.json"
+begin "top-level keys: \"prepar\" in a flow is refused by --check, with the key it looks like"
+status_is 1; has out.txt 'flow file: "prepar" is not a key the engine reads - did you mean "prepare"?'
+verdict
+
+new_case top-teardwon
+top_flow "$case_dir/flow.json" teardwon
+check_out "$case_dir/flow.json"
+begin "top-level keys: \"teardwon\" in a flow is refused by --check, with the key it looks like"
+status_is 1; has out.txt 'flow file: "teardwon" is not a key the engine reads - did you mean "teardown"?'
+verdict
+
+# Two edits off "prepare" or "teardown" is still a typo; three is not, and two
+# off "steps" is a word of its own.
+new_case top-two-off
+top_flow "$case_dir/prpar.json" prpar
+check_out "$case_dir/prpar.json"
+begin "top-level keys: \"prpar\", two letters off \"prepare\", is refused"
+status_is 1; has out.txt '"prpar" is not a key the engine reads - did you mean "prepare"?'
+verdict
+top_flow "$case_dir/terdwon.json" terdwon
+check_out "$case_dir/terdwon.json"
+begin "top-level keys: \"terdwon\", two edits off \"teardown\", is refused"
+status_is 1; has out.txt '"terdwon" is not a key the engine reads - did you mean "teardown"?'
+verdict
+top_flow "$case_dir/prep.json" prep
+check_out "$case_dir/prep.json"
+begin "top-level keys: \"prep\", three letters off \"prepare\", is a suite's own key - the flow checks out"
+status_is 0; has out.txt " - 1 steps"; lacks out.txt "did you mean"; lacks out.txt "is not a key"
+verdict
+top_flow "$case_dir/sets.json" sets
+check_out "$case_dir/sets.json"
+begin "top-level keys: \"sets\", two edits off \"steps\", is a suite's own key - the flow checks out"
+status_is 0; has out.txt " - 1 steps"; lacks out.txt "did you mean"; lacks out.txt "is not a key"
+verdict
+
+# The symptom the issue started from: the refusal named a step and a variable
+# that "prepare" would have bound, not the key.
+new_case top-prepar-bind
+cat > "$case_dir/flow.json" <<'JSON'
+{ "name": "f",
+  "prepar": [ { "fixture": "fresh-account", "bind": { "YUKTI_FX_EMAIL": "email" } } ],
+  "steps": [ { "do": "type", "value": "${YUKTI_FX_EMAIL}" } ] }
+JSON
+check_out "$case_dir/flow.json"
+begin "top-level keys: \"prepar\" that binds a variable is refused as a typo, not as a variable nobody set"
+status_is 1; has out.txt 'did you mean "prepare"?'; lacks out.txt "is not set in the environment"
+verdict
+
+new_case top-block
+top_flow "$case_dir/b-prepar.json" prepar
+top_flow "$case_dir/b-teardwon.json" teardwon
+flow_file "$case_dir/prepar.json" '{ "do": "include", "value": "b-prepar.json" }'
+flow_file "$case_dir/teardwon.json" '{ "do": "include", "value": "b-teardwon.json" }'
+check_out "$case_dir/prepar.json"
+begin "top-level keys: \"prepar\" in a block is refused, with the include that pulls the block in"
+status_is 1; has out.txt "step 1 'include': block 'b-prepar.json': \"prepar\" is not a key the engine reads - did you mean \"prepare\"?"
+verdict
+check_out "$case_dir/teardwon.json"
+begin "top-level keys: \"teardwon\" in a block is refused, with the include that pulls the block in"
+status_is 1; has out.txt "step 1 'include': block 'b-teardwon.json': \"teardwon\" is not a key the engine reads - did you mean \"teardown\"?"
+verdict
+
+# JSON tells the case apart, and the engine reads only the lower case: both
+# were skipped without a word.
+new_case top-case
+top_flow "$case_dir/up.json" PREPARE
+top_flow "$case_dir/camel.json" tearDown
+check_out "$case_dir/up.json"
+begin "top-level keys: \"PREPARE\" is refused - the case is not counted"
+status_is 1; has out.txt '"PREPARE" is not a key the engine reads - did you mean "prepare"?'
+verdict
+check_out "$case_dir/camel.json"
+begin "top-level keys: \"tearDown\" is refused - the case is not counted"
+status_is 1; has out.txt '"tearDown" is not a key the engine reads - did you mean "teardown"?'
+verdict
+
+new_case top-stpes
+printf '{ "name": "f", "stpes": [ { "do": "wait", "value": "1" } ] }\n' > "$case_dir/flow.json"
+check_out "$case_dir/flow.json"
+begin "top-level keys: \"stpes\" gets the key it looks like, not \"has no steps list\""
+status_is 1; has out.txt 'flow file: "stpes" is not a key the engine reads - did you mean "steps"?'
+lacks out.txt 'has no "steps" list'
+verdict
+
+# The same refusal stops a run, on both platforms, before anything is called:
+# a typo in "teardown" beside a real "prepare" made the account and never
+# deleted it.
+fx_case top-run-android
+cat > "$case_dir/flow.json" <<'JSON'
+{ "name": "f",
+  "prepare": [ { "fixture": "fresh-account", "bind": { "TEST_EMAIL": "email" } } ],
+  "teardwon": [ { "fixture": "delete-account", "with": { "email": "${TEST_EMAIL}" } } ],
+  "steps": [ { "do": "wait", "value": "1" } ] }
+JSON
+answer fresh-account 200 '{"email": "x@example.invalid"}'; answer delete-account 200 '{}'
+run_fx "$case_dir/flow.json" FX_TOKEN=synthetic-token
+fx_end
+begin "top-level keys: a run on Android refuses \"teardwon\" before the preparation is called"
+status_is 1; has out.txt 'did you mean "teardown"?'; file_absent fx/requests; lacks adb/log "uiautomator dump"
+verdict
+
+ios_case top-run-ios
+top_flow "$case_dir/flow.json" prepar
+run_ios "$case_dir/flow.json"
+begin "top-level keys: a run on iOS refuses \"prepar\" before the screen is read"
+status_is 1; has out.txt 'flow file: "prepar" is not a key the engine reads - did you mean "prepare"?'; ireads_are 0
+verdict
+
+# With no list of the suite's own keys, any other key is what it was: data the
+# engine does not read, whatever it holds.
+new_case top-suite-keys
+cat > "$case_dir/flow.json" <<'JSON'
+{ "name": "f", "note": "made by ${YUKTI_TEST_NOT_SET}", "tags": [ "a", "b" ], "owner": null,
+  "skip_on": { "since": "${YUKTI_TEST_NOT_SET}" },
+  "prepare": [ { "fixture": "fresh-account", "bind": { "YUKTI_FX_EMAIL": "email" } } ],
+  "teardown": [ { "fixture": "delete-account", "with": { "email": "${YUKTI_FX_EMAIL}" } } ],
+  "steps": [ { "do": "type", "value": "${YUKTI_FX_EMAIL}" }, { "do": "wait", "value": "1" } ] }
+JSON
+check_out "$case_dir/flow.json"
+begin "top-level keys: with no list, a suite's own keys stay silent beside the engine's, and prepare is read"
+status_is 0; has out.txt " - 2 steps"; lacks out.txt "is not a key"
+verdict
+top_flow "$case_dir/setup.json" setup
+check_out "$case_dir/setup.json"
+begin "top-level keys: with no list, a key far from the engine's (\"setup\") is not refused"
+status_is 0; has out.txt " - 1 steps"; lacks out.txt "is not a key"
+verdict
+printf '{ "name": "f", "time": 1, "game": 2, "steps": [ { "do": "wait", "value": "1" } ] }\n' > "$case_dir/name.json"
+check_out "$case_dir/name.json"
+begin "top-level keys: two letters off \"name\" is not a typo the engine points at"
+status_is 0; lacks out.txt "did you mean"
+verdict
+
 # ── a miss by id says why in four more places (#167) ─────────────────────────
 # tapId with "at", swipeId, and the element an "in" names: a node there with no
 # area or off the screen reads apart from an id that is not in the tree.
