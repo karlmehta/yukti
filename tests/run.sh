@@ -9233,6 +9233,11 @@ check_out "$case_dir/sets.json"
 begin "top-level keys: \"sets\", two edits off \"steps\", is a suite's own key - the flow checks out"
 status_is 0; has out.txt " - 1 steps"; lacks out.txt "did you mean"; lacks out.txt "is not a key"
 verdict
+top_flow "$case_dir/markdown.json" markdown
+check_out "$case_dir/markdown.json"
+begin "top-level keys: \"markdown\", three edits off \"teardown\", is a suite's own key - the flow checks out"
+status_is 0; has out.txt " - 1 steps"; lacks out.txt "did you mean"; lacks out.txt "is not a key"
+verdict
 
 # The symptom the issue started from: the refusal named a step and a variable
 # that "prepare" would have bound, not the key.
@@ -9274,6 +9279,13 @@ check_out "$case_dir/camel.json"
 begin "top-level keys: \"tearDown\" is refused - the case is not counted"
 status_is 1; has out.txt '"tearDown" is not a key the engine reads - did you mean "teardown"?'
 verdict
+for k in Steps STEPS; do
+  printf '{ "name": "f", "%s": [ { "do": "wait", "value": "1" } ] }\n' "$k" > "$case_dir/$k.json"
+  check_out "$case_dir/$k.json"
+  begin "top-level keys: \"$k\" is refused - the case is not counted"
+  status_is 1; has out.txt "\"$k\" is not a key the engine reads - did you mean \"steps\"?"
+  verdict
+done
 
 new_case top-stpes
 printf '{ "name": "f", "stpes": [ { "do": "wait", "value": "1" } ] }\n' > "$case_dir/flow.json"
@@ -9283,25 +9295,26 @@ status_is 1; has out.txt 'flow file: "stpes" is not a key the engine reads - did
 lacks out.txt 'has no "steps" list'
 verdict
 
-# The same refusal stops a run, on both platforms, before anything is called:
-# a typo in "teardown" beside a real "prepare" made the account and never
-# deleted it.
+# The same refusal stops a run, on both platforms, before the preparation is
+# called and before the screen is read: a typo in "teardown" beside a real
+# "prepare" made the account and never deleted it. The step reads the screen,
+# so a run that went on past the refusal would show it.
 fx_case top-run-android
 cat > "$case_dir/flow.json" <<'JSON'
 { "name": "f",
   "prepare": [ { "fixture": "fresh-account", "bind": { "TEST_EMAIL": "email" } } ],
   "teardwon": [ { "fixture": "delete-account", "with": { "email": "${TEST_EMAIL}" } } ],
-  "steps": [ { "do": "wait", "value": "1" } ] }
+  "steps": [ { "do": "assertText", "value": "Welcome" } ] }
 JSON
 answer fresh-account 200 '{"email": "x@example.invalid"}'; answer delete-account 200 '{}'
 run_fx "$case_dir/flow.json" FX_TOKEN=synthetic-token
 fx_end
-begin "top-level keys: a run on Android refuses \"teardwon\" before the preparation is called"
+begin "top-level keys: a run on Android refuses \"teardwon\" before the preparation is called and the screen is read"
 status_is 1; has out.txt 'did you mean "teardown"?'; file_absent fx/requests; lacks adb/log "uiautomator dump"
 verdict
 
 ios_case top-run-ios
-top_flow "$case_dir/flow.json" prepar
+printf '{ "name": "f", "prepar": [ { "fixture": "fresh-account" } ], "steps": [ { "do": "assertText", "value": "Welcome" } ] }\n' > "$case_dir/flow.json"
 run_ios "$case_dir/flow.json"
 begin "top-level keys: a run on iOS refuses \"prepar\" before the screen is read"
 status_is 1; has out.txt 'flow file: "prepar" is not a key the engine reads - did you mean "prepare"?'; ireads_are 0
@@ -9389,6 +9402,12 @@ check_out "$case_dir/twice.json" YUKTI_CONFIG="$case_dir/cfg.json"
 begin "flowKeys: a block included twice warns once"
 status_is 0; has out.txt " - 2 steps"; ilines_are 1 '"feat" is not a key the engine reads'
 verdict
+printf '{ "name": "f", "feat": 1, "steps": [ { "do": "include", "value": "block.json" } ] }\n' > "$case_dir/both.json"
+check_out "$case_dir/both.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "flowKeys: the same key in a flow and in its block warns for each file"
+status_is 0; ilines_are 2 '"feat" is not a key the engine reads'
+has out.txt '! block.json: "feat"'; has out.txt "! $case_dir/both.json: \"feat\""
+verdict
 top_flow "$case_dir/prepar.json" prepar
 check_out "$case_dir/prepar.json" YUKTI_CONFIG="$case_dir/cfg.json"
 begin "flowKeys: a look-alike of an engine key is refused with the list too, not a warning"
@@ -9449,7 +9468,7 @@ verdict
 
 dev_case top-config-broken-run
 printf '{\n' > "$case_dir/cfg.json"
-flow_file "$case_dir/flow.json" '{ "do": "wait", "value": "1" }'
+flow_file "$case_dir/flow.json" '{ "do": "assertText", "value": "Welcome" }'
 run_flow "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/cfg.json"
 begin "flowKeys: a config that is not JSON is refused by a run, before the screen is read"
 status_is 1; has out.txt "the config $case_dir/cfg.json cannot be read"; lacks adb/log "uiautomator dump"
