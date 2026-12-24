@@ -9332,6 +9332,139 @@ begin "top-level keys: two letters off \"name\" is not a typo the engine points 
 status_is 0; lacks out.txt "did you mean"
 verdict
 
+# A config with no "flowKeys" is the case of a suite that never listed its
+# keys: silence, in --check and in a run, whatever else the config holds.
+new_case top-config-no-list
+printf '{ "variants": {} }\n' > "$case_dir/cfg.json"
+cat > "$case_dir/flow.json" <<'JSON'
+{ "name": "f", "note": "n", "tags": [ "a" ], "owner": "o", "skip_on": { "since": "1" },
+  "steps": [ { "do": "wait", "value": "1" } ] }
+JSON
+check_out "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "flowKeys: a config without the list leaves a suite's own keys silent in --check"
+status_is 0; has out.txt " - 1 steps"; lacks out.txt "is not a key"
+verdict
+
+fx_case top-config-no-list-run
+cat > "$case_dir/flow.json" <<'JSON'
+{ "name": "f", "tags": [ "a" ], "owner": "o", "skip_on": { "since": "1" },
+  "prepare": [ { "fixture": "fresh-account", "bind": { "TEST_EMAIL": "email" } } ],
+  "steps": [ { "do": "wait", "value": "1" } ] }
+JSON
+answer fresh-account 200 '{"email": "x@example.invalid"}'
+run_fx "$case_dir/flow.json" FX_TOKEN=synthetic-token
+fx_end
+begin "flowKeys: a config without the list leaves a suite's own keys silent in a run"
+status_is 0; ilines_are 0 'is not a key the engine reads'; has out.txt "prepare 1: fixture 'fresh-account'"
+verdict
+
+# With the list: the engine's keys and the listed ones are silent, any other is
+# a warning with the file and the key - never the value - and the flow builds.
+new_case top-list
+printf '{ "flowKeys": [ "tags", "owner" ] }\n' > "$case_dir/cfg.json"
+cat > "$case_dir/listed.json" <<'JSON'
+{ "name": "f", "note": "n", "tags": [ "a" ], "owner": "o",
+  "prepare": [ { "fixture": "fresh-account" } ], "teardown": [ { "fixture": "delete-account" } ],
+  "steps": [ { "do": "wait", "value": "1" } ] }
+JSON
+check_out "$case_dir/listed.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "flowKeys: a key the suite listed is silent, and so are the engine's"
+status_is 0; has out.txt " - 1 steps"; lacks out.txt "is not a key"
+verdict
+printf '{ "name": "f", "owner": "o", "feat": "secret-looking-text", "steps": [ { "do": "wait", "value": "1" } ] }\n' > "$case_dir/flow.json"
+check_out "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "flowKeys: a key not in the list is a warning with the file and the key, and the flow builds"
+status_is 0; has out.txt " - 1 steps"
+has out.txt "! $case_dir/flow.json: \"feat\" is not a key the engine reads, nor one \"flowKeys\" in $case_dir/cfg.json lists - skipped"
+ilines_are 1 'is not a key the engine reads'; lacks out.txt "secret-looking-text"
+verdict
+printf '{ "name": "b", "feat": 1, "steps": [ { "do": "wait", "value": "1" } ] }\n' > "$case_dir/block.json"
+flow_file "$case_dir/inc.json" '{ "do": "include", "value": "block.json" }'
+check_out "$case_dir/inc.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "flowKeys: a key not in the list in a block names the block"
+status_is 0; has out.txt " - 1 steps"; has out.txt '! block.json: "feat" is not a key the engine reads'
+verdict
+flow_file "$case_dir/twice.json" '{ "do": "include", "value": "block.json" }' '{ "do": "include", "value": "block.json" }'
+check_out "$case_dir/twice.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "flowKeys: a block included twice warns once"
+status_is 0; has out.txt " - 2 steps"; ilines_are 1 '"feat" is not a key the engine reads'
+verdict
+top_flow "$case_dir/prepar.json" prepar
+check_out "$case_dir/prepar.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "flowKeys: a look-alike of an engine key is refused with the list too, not a warning"
+status_is 1; has out.txt '"prepar" is not a key the engine reads - did you mean "prepare"?'; lacks out.txt "skipped"
+verdict
+
+new_case top-list-own-lookalike
+printf '{ "flowKeys": [ "prepared" ] }\n' > "$case_dir/cfg.json"
+top_flow "$case_dir/flow.json" prepared
+check_out "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "flowKeys: a look-alike the suite listed is its own key - silent"
+status_is 0; has out.txt " - 1 steps"; lacks out.txt "did you mean"; lacks out.txt "is not a key"
+verdict
+
+new_case top-list-empty
+printf '{ "flowKeys": [] }\n' > "$case_dir/cfg.json"
+printf '{ "name": "f", "note": "n", "owner": "o", "steps": [ { "do": "wait", "value": "1" } ] }\n' > "$case_dir/flow.json"
+check_out "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "flowKeys: an empty list warns on every key not the engine's; \"note\" is the engine's"
+status_is 0; has out.txt '"owner" is not a key the engine reads'; ilines_are 1 'is not a key the engine reads'
+verdict
+
+new_case top-list-wrong
+for v in '"tags"' '[ 1 ]' '[ "" ]'; do
+  printf '{ "flowKeys": %s }\n' "$v" > "$case_dir/cfg.json"
+  printf '{ "name": "f", "steps": [ { "do": "wait", "value": "1" } ] }\n' > "$case_dir/flow.json"
+  check_out "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/cfg.json"
+  begin "flowKeys: $v is refused - it is a list of key names"
+  status_is 1; has out.txt "\"flowKeys\" in $case_dir/cfg.json is the list of the keys a flow file of this suite may carry"
+  verdict
+done
+
+# A config that is there and cannot be read is refused, as the other readers
+# of the config refuse it, in --check and in a run; JSON that is not an object
+# has no list in it.
+new_case top-config-broken
+printf '{\n' > "$case_dir/cfg.json"
+flow_file "$case_dir/flow.json" '{ "do": "wait", "value": "1" }'
+check_out "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "flowKeys: a config that is not JSON is refused by --check"
+status_is 1; has out.txt "the config $case_dir/cfg.json cannot be read"
+verdict
+printf '[ "flowKeys" ]\n' > "$case_dir/list.json"
+check_out "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/list.json"
+begin "flowKeys: a config that is JSON and not an object has no list"
+status_is 0; has out.txt " - 1 steps"
+verdict
+
+dev_case top-config-broken-run
+printf '{\n' > "$case_dir/cfg.json"
+flow_file "$case_dir/flow.json" '{ "do": "wait", "value": "1" }'
+run_flow "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "flowKeys: a config that is not JSON is refused by a run, before the screen is read"
+status_is 1; has out.txt "the config $case_dir/cfg.json cannot be read"; lacks adb/log "uiautomator dump"
+verdict
+
+# A run with "prepare" checks the whole flow first, quietly: the warning is
+# said once, and the engine's keys - "prepare" and "teardown" among them - are
+# not in it.
+fx_case top-list-run
+printf '{"flowKeys":["owner"],"variants":{"app":{"platform":"android","package":"com.example","fixtures":{"url":"http://127.0.0.1:%s/","secret":"FX_TOKEN"}}}}\n' \
+  "$(cat "$case_dir/fx/port")" > "$case_dir/cfg.json"
+cat > "$case_dir/flow.json" <<'JSON'
+{ "name": "f", "owner": "o", "feat": "f",
+  "prepare": [ { "fixture": "fresh-account", "bind": { "TEST_EMAIL": "email" } } ],
+  "teardown": [ { "fixture": "delete-account", "with": { "email": "${TEST_EMAIL}" } } ],
+  "steps": [ { "do": "wait", "value": "1" } ] }
+JSON
+answer fresh-account 200 '{"email": "x@example.invalid"}'; answer delete-account 200 '{}'
+run_fx "$case_dir/flow.json" FX_TOKEN=synthetic-token
+fx_end
+begin "flowKeys: a run with prepare warns once, about the suite's key and nothing else"
+status_is 0; ilines_are 1 'is not a key the engine reads'; has out.txt '"feat" is not a key the engine reads'
+has out.txt "teardown 1: fixture 'delete-account'"
+verdict
+
 # ── a miss by id says why in four more places (#167) ─────────────────────────
 # tapId with "at", swipeId, and the element an "in" names: a node there with no
 # area or off the screen reads apart from an id that is not in the tree.
