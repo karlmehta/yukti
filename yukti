@@ -8848,6 +8848,9 @@ ${_yk_B}yukti v$YUKTI_VERSION${_yk_R} — YUKTI — smart mobile-app QA automati
               each a POST to the "fixtures" url of the config, the secret from the variable its "secret" names; a
               preparation that fails skips the flow as blocked:, the teardown runs whatever the outcome. The step
               fixture calls one in the middle of a flow (no bind)
+              the top level of a flow file: "steps", "prepare", "teardown", "name", "note" are the engine's; a key a
+              letter or two off one of the first three is refused with a hint; a suite's own keys are allowed, and
+              "flowKeys": [...] in the config lists them - then any other key is a warning
   config: \$YUKTI_CONFIG or ./yukti.config.json  ·  cross-platform: set variant "platform":"android"
 EOF
 }

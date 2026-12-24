@@ -114,7 +114,13 @@ the steps that a `when` keeps off most runs - the ones a real run is least likel
 to reach. It writes no result file: nothing ran.
 
 ### The flow format (if you hand-edit)
-A flow is `{ "name": "...", "steps": [ ... ] }`. Common step verbs:
+A flow is `{ "name": "...", "steps": [ ... ] }`. A flow file may also carry
+`"note"`, `"prepare"` and `"teardown"`, and keys of your suite's own. A key a
+letter or two off `"prepare"`, `"teardown"` or `"steps"` is taken for a typo and
+refused, with the key it looks like. To hear about any other key, list your own
+in the config as `"flowKeys": ["tags", "owner"]`; a key of yours that looks like
+an engine key goes in that list too. The runbook has the details ("The top level
+of a flow file"). Common step verbs:
 
 | Verb | Meaning |
 |---|---|
