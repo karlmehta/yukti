@@ -7496,9 +7496,9 @@ flow(){
   # its status was lost with the process substitution: a flow file that is not
   # valid JSON, or one carrying a variable that is not set, produced no steps
   # and the run still ended with "flow complete".
-  local steps gerr gmsg
-  steps="$(mktemp)"; gerr="$(mktemp)"
-  if ! YUKTI_ENV0="$_yk_env0" YUKTI_BOUND="$FLOW_BOUND" "$PY" - "$f" > "$steps" 2> "$gerr" <<'PY'
+  local steps gerr gmsg gwarn wl
+  steps="$(mktemp)"; gerr="$(mktemp)"; gwarn="$(mktemp)"
+  if ! YUKTI_ENV0="$_yk_env0" YUKTI_BOUND="$FLOW_BOUND" "$PY" - "$f" "$CONFIG" "$gwarn" > "$steps" 2> "$gerr" <<'PY'
 import decimal, json, os, re, sys
 
 def fail(msg):
@@ -7588,13 +7588,89 @@ KV, CSEP = "\x1d", "\x1e"
 # design. A circle is refused on its own, whatever the depth.
 MAX_DEPTH = 8
 
-def load(path, what, pre=""):
+# The top level of a flow file (#248). A run reads "steps", and "prepare" and
+# "teardown" of the flow file itself; "name" and "note" are what Studio writes
+# into a file it saves. Any other key was skipped without a word, so "prepar"
+# passed --check and the flow ran without its preparation - and failed later,
+# somewhere else, or passed on the state another flow had left. A key a letter
+# or two off one the engine reads is refused, with the key it looks like. How
+# far is "a letter or two": two edits for "prepare" and "teardown", one for
+# "steps" - a suite's own short words ("sets", "tags", "seed") are two or three
+# edits from it, and none of them is a typo. The case is not counted:
+# "tearDown" is the same typo as "teardwon".
+TOP_KEYS = ("name", "note", "prepare", "steps", "teardown")
+TOP_NEAR = (("prepare", 2), ("steps", 1), ("teardown", 2))
+
+def edits(a, b):
+    # Edits from a to b: a letter added, dropped or changed, or two neighbours
+    # swapped - "teardwon" is one edit from "teardown", not two.
+    d = [[i + j if i * j == 0 else 0 for j in range(len(b) + 1)] for i in range(len(a) + 1)]
+    for i in range(1, len(a) + 1):
+        for j in range(1, len(b) + 1):
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1,
+                          d[i - 1][j - 1] + (a[i - 1] != b[j - 1]))
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
+    return d[-1][-1]
+
+def meant(key):
+    k = key.lower()
+    for top, most in TOP_NEAR:
+        if abs(len(k) - len(top)) <= most and edits(k, top) <= most:
+            return top
+    return None
+
+# A suite keeps its own data in a flow file too - the features the flow checks,
+# who owns it, when to skip it - and the engine reads none of it. ("note", the
+# note for the reader, is one of the engine's keys above: Studio writes it.)
+# A suite may list those keys as "flowKeys" in the config; then any other key
+# is a warning, once for each file and key, and the flow is built all the same.
+# A key the suite listed is its own even when it looks like the engine's:
+# "prepared" may be what the suite means. With no list, only the look-alike is
+# refused - a suite that never listed its keys does not get a warning for each.
+OWN_KEYS = None
+warned, warnings = set(), []
+
+def own_keys(config):
+    # Read the way the other readers of the config read it: no file, no list;
+    # a file that cannot be read or is not JSON is refused, not taken for one
+    # with no list; JSON that is not an object has no list in it.
+    if not os.path.isfile(config): return None
+    try:
+        with open(config, encoding="utf-8") as fh: cfg = json.load(fh)
+    except (OSError, ValueError) as e:
+        fail("the config %s cannot be read: %s" % (config, e))
+    if not isinstance(cfg, dict) or "flowKeys" not in cfg: return None
+    v = cfg["flowKeys"]
+    if not isinstance(v, list) or not all(isinstance(k, str) and k for k in v):
+        fail('"flowKeys" in %s is the list of the keys a flow file of this suite '
+             "may carry besides the engine's, for instance [\"tags\", \"owner\"]" % config)
+    return set(v)
+
+def top_keys(doc, path, what, pre, label):
+    for key in sorted(doc):
+        if key in TOP_KEYS or (OWN_KEYS is not None and key in OWN_KEYS): continue
+        top = meant(key)
+        if top:
+            fail("%s%s: %s is not a key the engine reads - did you mean \"%s\"?"
+                 % (pre, what, json.dumps(key, ensure_ascii=False), top))
+    if OWN_KEYS is None: return
+    real = os.path.realpath(path)
+    for key in sorted(doc):
+        if key in TOP_KEYS or key in OWN_KEYS or (real, key) in warned: continue
+        warned.add((real, key))
+        # The key, never its value: what a suite keeps there is its own.
+        warnings.append('%s: %s is not a key the engine reads, nor one "flowKeys" '
+                        "in %s lists - skipped" % (label, json.dumps(key, ensure_ascii=False), CONFIG))
+
+def load(path, what, pre="", label=""):
     try:
         with open(path, encoding="utf-8") as fh: doc = json.load(fh)
     except ValueError as e:
         fail("%s%s is not valid JSON: %s" % (pre, what, e))
     except OSError as e:
         fail("%s%s cannot be read: %s" % (pre, what, e))
+    if isinstance(doc, dict): top_keys(doc, path, what, pre, label or path)
     if not isinstance(doc, dict) or not isinstance(doc.get("steps"), list):
         fail('%s%s has no "steps" list' % (pre, what))
     if not doc["steps"]:
@@ -8215,7 +8291,7 @@ def build(path, shown, src, scope, chain, depth, pre=""):
     # resolved the blocks' own includes next to the LINK, which is where a
     # same-named file of the borrowing suite sits.
     base = os.path.dirname(os.path.realpath(path))
-    for idx, step in enumerate(load(path, shown, pre), 1):
+    for idx, step in enumerate(load(path, shown, pre, src), 1):
         of = " of %s" % shown if src else ""
         if not isinstance(step, dict): fail("step %d%s is not an object" % (idx, of))
         verb = step.get("do") or ""
@@ -8343,6 +8419,8 @@ def include(step, at, base, src, scope, chain, depth):
           depth + 1, "%s: " % at)
 
 flow = sys.argv[1]
+CONFIG = sys.argv[2]
+OWN_KEYS = own_keys(CONFIG)
 # What the user exported wins over what the script assigned since (#101); a
 # variable the script added and the user never set is still there.
 env = dict(os.environ)
@@ -8360,9 +8438,16 @@ build(flow, "flow file", "", env,
       [(os.path.realpath(flow), os.path.basename(flow))], 0)
 
 sys.stdout.write(END.join(recs) + (END if recs else ""))
+# Apart from stderr: a line the interpreter writes there is not a warning. A
+# key JSON allows and UTF-8 cannot carry - a lone surrogate, "x\ud800" - is
+# written escaped: a warning, not a traceback that stops the flow.
+with open(sys.argv[3], "w", encoding="utf-8", errors="backslashreplace") as fh:
+    fh.write("".join(w + "\n" for w in warnings))
 PY
-  then gmsg="$(cat "$gerr")"; rm -f "$steps" "$gerr"; die "${gmsg:-the flow file could not be read}"; fi
-  rm -f "$gerr"
+  then gmsg="$(cat "$gerr")"; rm -f "$steps" "$gerr" "$gwarn"; die "${gmsg:-the flow file could not be read}"; fi
+  # A key the suite's "flowKeys" does not list (#248): said, and the flow goes on.
+  while IFS= read -r wl; do warn "$wl"; done < "$gwarn"
+  rm -f "$gerr" "$gwarn"
   # Opened and then unlinked: the loop keeps reading it, and no path is left
   # behind whichever way the flow ends.
   exec 3< "$steps"; rm -f "$steps"
@@ -8766,6 +8851,10 @@ ${_yk_B}yukti v$YUKTI_VERSION${_yk_R} — YUKTI — smart mobile-app QA automati
               each a POST to the "fixtures" url of the config, the secret from the variable its "secret" names; a
               preparation that fails skips the flow as blocked:, the teardown runs whatever the outcome. The step
               fixture calls one in the middle of a flow (no bind)
+              the top level of a flow file: "steps", "prepare", "teardown", "name", "note" are the engine's; a key up to
+              two edits off "prepare" or "teardown", or one off "steps", case not counted, is refused with a hint;
+              a suite's own keys are allowed, and "flowKeys": [...] in the config lists them - then any other key
+              is a warning
   config: \$YUKTI_CONFIG or ./yukti.config.json  ·  cross-platform: set variant "platform":"android"
 EOF
 }

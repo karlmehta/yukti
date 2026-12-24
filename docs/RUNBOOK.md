@@ -206,6 +206,32 @@ a name is read as a variable wherever it appears in a value, and there is no way
 to write a literal one: a caption like `$USD`, or a password with a `$` in the
 middle of it, has to come from the environment too.
 
+### The top level of a flow file
+
+The engine reads `"steps"`, and `"prepare"` and `"teardown"` of the flow file
+itself (a block carries only `"steps"`); `"name"` and `"note"` are what Studio
+writes, and the engine leaves them be. A key a letter or two off `"prepare"` or
+`"teardown"`, or one off `"steps"` - case not counted - is a typo, and `flow
+--check` and the run refuse it: `"prepar" is not a key the engine reads - did you
+mean "prepare"?`. It used to be skipped, and the flow ran without its
+preparation (#248).
+
+Any other key is the suite's own - the features a flow checks, when to skip it -
+and the engine does not read it. A suite can list those keys at the top level of
+the config:
+
+```json
+{ "flowKeys": ["tags", "owner", "skip_on"] }
+```
+
+With the list, a key that is neither the engine's nor listed is a warning with
+the file and the key (`! flow.json: "feat" is not a key the engine reads, nor one
+"flowKeys" in yukti.config.json lists - skipped`), and the flow runs. A suite's
+own key that looks like an engine key - `"prepared"`, `"step"` - is listed in
+`"flowKeys"`, and is then not refused. Without the list nothing is said about the
+other keys. `"flowKeys"` is read from the top level of the config only, not from
+a variant. A config that is there and cannot be read is refused by `--check` too.
+
 ### Assertions, and matching by id
 
 `assertText` is the checkpoint of a flow, so it matches only what a person can
