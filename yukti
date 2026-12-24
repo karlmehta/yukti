@@ -7620,8 +7620,9 @@ def meant(key):
             return top
     return None
 
-# A suite keeps its own data in a flow file too - a note for the reader, the
-# features the flow checks, when to skip it - and the engine reads none of it.
+# A suite keeps its own data in a flow file too - the features the flow checks,
+# who owns it, when to skip it - and the engine reads none of it. ("note", the
+# note for the reader, is one of the engine's keys above: Studio writes it.)
 # A suite may list those keys as "flowKeys" in the config; then any other key
 # is a warning, once for each file and key, and the flow is built all the same.
 # A key the suite listed is its own even when it looks like the engine's:
@@ -8850,9 +8851,10 @@ ${_yk_B}yukti v$YUKTI_VERSION${_yk_R} — YUKTI — smart mobile-app QA automati
               each a POST to the "fixtures" url of the config, the secret from the variable its "secret" names; a
               preparation that fails skips the flow as blocked:, the teardown runs whatever the outcome. The step
               fixture calls one in the middle of a flow (no bind)
-              the top level of a flow file: "steps", "prepare", "teardown", "name", "note" are the engine's; a key a
-              letter or two off one of the first three is refused with a hint; a suite's own keys are allowed, and
-              "flowKeys": [...] in the config lists them - then any other key is a warning
+              the top level of a flow file: "steps", "prepare", "teardown", "name", "note" are the engine's; a key up to
+              two edits off "prepare" or "teardown", or one off "steps", case not counted, is refused with a hint;
+              a suite's own keys are allowed, and "flowKeys": [...] in the config lists them - then any other key
+              is a warning
   config: \$YUKTI_CONFIG or ./yukti.config.json  ·  cross-platform: set variant "platform":"android"
 EOF
 }
