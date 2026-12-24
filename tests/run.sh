@@ -9395,6 +9395,16 @@ begin "flowKeys: a look-alike of an engine key is refused with the list too, not
 status_is 1; has out.txt '"prepar" is not a key the engine reads - did you mean "prepare"?'; lacks out.txt "skipped"
 verdict
 
+new_case top-list-surrogate
+printf '{ "flowKeys": [] }\n' > "$case_dir/cfg.json"
+cat > "$case_dir/flow.json" <<'JSON'
+{ "name": "f", "x\ud800": 1, "steps": [ { "do": "wait", "value": "1" } ] }
+JSON
+check_out "$case_dir/flow.json" YUKTI_CONFIG="$case_dir/cfg.json"
+begin "flowKeys: a key UTF-8 cannot carry is a warning, written escaped, and the flow builds"
+status_is 0; has out.txt " - 1 steps"; has out.txt '"x\ud800" is not a key the engine reads'; lacks out.txt "Traceback"
+verdict
+
 new_case top-list-own-lookalike
 printf '{ "flowKeys": [ "prepared" ] }\n' > "$case_dir/cfg.json"
 top_flow "$case_dir/flow.json" prepared

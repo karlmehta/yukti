@@ -8437,8 +8437,10 @@ build(flow, "flow file", "", env,
       [(os.path.realpath(flow), os.path.basename(flow))], 0)
 
 sys.stdout.write(END.join(recs) + (END if recs else ""))
-# Apart from stderr: a line the interpreter writes there is not a warning.
-with open(sys.argv[3], "w", encoding="utf-8") as fh:
+# Apart from stderr: a line the interpreter writes there is not a warning. A
+# key JSON allows and UTF-8 cannot carry - a lone surrogate, "x\ud800" - is
+# written escaped: a warning, not a traceback that stops the flow.
+with open(sys.argv[3], "w", encoding="utf-8", errors="backslashreplace") as fh:
     fh.write("".join(w + "\n" for w in warnings))
 PY
   then gmsg="$(cat "$gerr")"; rm -f "$steps" "$gerr" "$gwarn"; die "${gmsg:-the flow file could not be read}"; fi
