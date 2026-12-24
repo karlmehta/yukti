@@ -7190,7 +7190,47 @@ banner_case banner-stays "[42,0][1038,473]"
 echo 9 > "$case_dir/adb/banner-stays"
 run_flow "$case_dir/flow.json"
 begin "banner: one that three swipes do not remove fails the step by name, nothing tapped"
-status_is 1; has out.txt "'go' at 200,350 is covered by a notification banner that three swipes did not remove - not tapped"; taps_are ""
+status_is 1; has out.txt "'go' at 200,350 is covered by a notification banner that three swipes did not remove - not tapped"; taps_are ""; count_is adb/log "input swipe" 3
+verdict
+
+banner_case banner-swipe-refused "[42,0][1038,473]"
+: > "$case_dir/adb/swipe-fails"
+run_flow "$case_dir/flow.json"
+begin "banner: a device that refuses the swipe fails the step by that name, nothing tapped"
+status_is 1; has out.txt "the device refused the swipe that removes it - not tapped"; taps_are ""; count_is adb/log "input swipe" 1
+verdict
+
+# A window in the list that takes no touch: the marks of Android 13 and later,
+# of 12, and the bit of the flags on 11. The last one takes touches.
+for c in "inputConfig=NOT_VISIBLE | NOT_FOCUSABLE" "inputConfig=NOT_FOCUSABLE | NOT_TOUCHABLE" "visible=false, flags=NOT_FOCUSABLE" \
+  "visible=true, flags=NOT_FOCUSABLE | NOT_TOUCHABLE" "visible=true, canReceiveKeys=false, flags=0x81840058"; do
+  banner_case "banner-marked-$(printf '%s' "$c" | cksum | cut -d' ' -f1)" "[0,0][1080,2400]"
+  echo "$c" > "$case_dir/adb/banner-config"
+  run_flow "$case_dir/flow.json"
+  begin "banner: a shade that takes no touch is not a banner ($c)"
+  status_is 0; has adb/log "dumpsys input"; taps_are "200 350|"; lacks out.txt "notification banner"; lacks adb/log "input swipe"
+  verdict
+done
+banner_case banner-android-11 "[42,0][1038,473]"
+echo "visible=true, canReceiveKeys=false, flags=0x81840048" > "$case_dir/adb/banner-config"
+run_flow "$case_dir/flow.json"
+begin "banner: the line of Android 11 with a shade that takes touches is a banner"
+status_is 0; has adb/log "$AWAY"; swipe_then_tap
+verdict
+
+# The banner left on its own and the app got the swipe: the list moved.
+banner_case banner-moved "[42,0][1038,473]"
+screen "$case_dir/adb/swiped.xml" '<node class="android.widget.Button" package="com.example.app" text="Go" resource-id="go" clickable="true" bounds="[100,100][300,200]" />'
+run_flow "$case_dir/flow.json"
+begin "banner: an element that moved with the swipe is not tapped at its old place"
+status_is 1; has out.txt "'go' is no longer at 200,350 after the notification banner was swiped away - not tapped"; taps_are ""
+verdict
+
+banner_case banner-gone "[42,0][1038,473]"
+screen "$case_dir/adb/swiped.xml" "$(node TextView title Other)"
+run_flow "$case_dir/flow.json"
+begin "banner: an element that left the screen with the swipe is not tapped"
+status_is 1; has out.txt "'go' is no longer at 200,350"; taps_are ""
 verdict
 
 banner_case banner-queue "[42,0][1038,473]"
@@ -7204,6 +7244,18 @@ banner_case banner-beside "[42,0][1038,350]"
 run_flow "$case_dir/flow.json"
 begin "banner: a point just below its region is not under it"
 status_is 0; taps_are "200 350|"; lacks out.txt "notification banner"; lacks adb/log "input swipe"
+verdict
+
+banner_case banner-side "[250,0][1080,473]"
+run_flow "$case_dir/flow.json"
+begin "banner: a point to the side of its region is not under it"
+status_is 0; taps_are "200 350|"; lacks out.txt "notification banner"; lacks adb/log "input swipe"
+verdict
+
+banner_case banner-edge "[200,350][1080,473]"
+run_flow "$case_dir/flow.json"
+begin "banner: the first point of its region is under it"
+status_is 0; has adb/log "$AWAY"; swipe_then_tap
 verdict
 
 banner_case banner-second-part "[0,0][1080,128]|[150,128][610,400]"
@@ -7226,10 +7278,43 @@ begin "banner: optionalTapText asks the same"
 status_is 0; has out.txt "is over 'Go' at 200,350"; swipe_then_tap
 verdict
 
+banner_case banner-optional-stays "[42,0][1038,473]"
+echo 9 > "$case_dir/adb/banner-stays"
+flow_file "$case_dir/flow.json" '{ "do": "optionalTapText", "value": "Go" }'
+run_flow "$case_dir/flow.json"
+begin "banner: one that stays over an optional target is said, not tapped, and the flow goes on"
+status_is 0; has out.txt "optional 'Go' at 200,350 is covered by a notification banner that three swipes did not remove - not tapped"; taps_are ""
+verdict
+
+# A screen that cannot be read after the swipe is not an element that moved.
+banner_case banner-optional-unread "[42,0][1038,473]"
+: > "$case_dir/adb/swiped.xml"
+flow_file "$case_dir/flow.json" '{ "do": "optionalTapText", "value": "Go" }'
+run_flow "$case_dir/flow.json"
+begin "banner: a screen that cannot be read after the swipe fails an optional step too"
+status_is 1; has adb/log "$AWAY"; has out.txt "uiautomator produced no usable dump"; lacks out.txt "no longer at"; taps_are ""
+verdict
+
 banner_case banner-on-purpose "[0,0][1080,2400]" com.android.systemui
 run_flow "$case_dir/flow.json"
 begin "banner: a target in the shade itself is tapped, not swiped away"
 status_is 0; taps_are "200 350|"; lacks out.txt "notification banner"; lacks adb/log "input swipe"
+verdict
+
+# Outside a flow no tree is kept: the one verb has to find it out itself.
+banner_verb(){ env -u ANDROID_SDK_ROOT -u YUKTI_VARIANT -u YUKTI_CONFIG ANDROID_HOME="$ROOT/tests/fake-sdk" YUKTI_PLATFORM=android YUKTI_HELPER=0 \
+    FAKE_ADB_DIR="$case_dir/adb" YUKTI_RESULTS_DIR="$case_dir/res" TMPDIR="$case_dir/tmp" "$YUKTI" tapId go > "$case_dir/out" 2>&1
+  run_status=$?; sed $'s/\033\\[[0-9;]*m//g' "$case_dir/out" > "$case_dir/out.txt"; }
+banner_case banner-verb-on-purpose "[0,0][1080,2400]" com.android.systemui
+banner_verb
+begin "banner: outside a flow a target in the shade is tapped, not swiped away"
+status_is 0; taps_are "200 350|"; lacks out.txt "notification banner"; lacks adb/log "input swipe"
+verdict
+
+banner_case banner-verb-over "[42,0][1038,473]"
+banner_verb
+begin "banner: outside a flow a banner is swiped away as in one"
+status_is 0; has adb/log "$AWAY"; swipe_then_tap
 verdict
 
 # A wheel value with a " in it comes single-quoted, like any attribute (#100):
