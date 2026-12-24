@@ -7161,6 +7161,77 @@ begin "turnWheel: plus turns the wheel down a row per tap, read after each"
 status_is 0; fake_used; has out.txt "turnWheel: wheel 2 turned 2 rows, '17' to '19'"; taps_are "300 1250|300 1250|"
 verdict
 
+# ── a notification banner over the point of a tap (Android) ──────────────────
+# The banner is a window of the system: the tree of the app does not show it.
+# banner_case <name> [region] [package] - a button "Go", id go, its centre
+# 200,350, and the region the shade takes touches in.
+banner_case(){ dev_case "$1"; [ -z "${2:-}" ] || echo "$2" > "$case_dir/adb/banner"
+  screen "$case_dir/adb/dump-1.xml" \
+    "<node class=\"android.widget.Button\" package=\"${3:-com.example.app}\" text=\"Go\" resource-id=\"go\" clickable=\"true\" bounds=\"[100,300][300,400]\" />"
+  flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "go" }'; }
+AWAY="shell input swipe 200 350 200 0 120"
+# swipe_then_tap - the last swipe came before the only tap.
+swipe_then_tap(){ local got; got="$(grep -oE '^shell input (swipe|tap)' "$case_dir/adb/log" | tr '\n' '|')"
+  [ "$got" = "shell input swipe|shell input tap|" ] || no "touches were '$got'"; }
+
+banner_case banner-none
+run_flow "$case_dir/flow.json"
+begin "banner: with none on the screen the tap goes as it did, nothing said"
+status_is 0; fake_used; has adb/log "dumpsys input"; taps_are "200 350|"; lacks out.txt "notification banner"; lacks adb/log "input swipe"
+verdict
+
+banner_case banner-over "[42,0][1038,473]"
+run_flow "$case_dir/flow.json"
+begin "banner: tapId under one swipes it away first, then taps once"
+status_is 0; has out.txt "a notification banner is over 'go' at 200,350 - swiping it away before the tap"; has adb/log "$AWAY"; swipe_then_tap
+verdict
+
+banner_case banner-stays "[42,0][1038,473]"
+echo 9 > "$case_dir/adb/banner-stays"
+run_flow "$case_dir/flow.json"
+begin "banner: one that three swipes do not remove fails the step by name, nothing tapped"
+status_is 1; has out.txt "'go' at 200,350 is covered by a notification banner that three swipes did not remove - not tapped"; taps_are ""
+verdict
+
+banner_case banner-queue "[42,0][1038,473]"
+echo 1 > "$case_dir/adb/banner-stays"
+run_flow "$case_dir/flow.json"
+begin "banner: a second one behind the first is swiped away as well, then one tap"
+status_is 0; taps_are "200 350|"; got="$(grep -c "^$AWAY" "$case_dir/adb/log")"; [ "$got" = 2 ] || no "$got swipes, wanted 2"
+verdict
+
+banner_case banner-beside "[42,0][1038,350]"
+run_flow "$case_dir/flow.json"
+begin "banner: a point just below its region is not under it"
+status_is 0; taps_are "200 350|"; lacks out.txt "notification banner"; lacks adb/log "input swipe"
+verdict
+
+banner_case banner-second-part "[0,0][1080,128]|[150,128][610,400]"
+run_flow "$case_dir/flow.json"
+begin "banner: a region of two parts, the point in the second"
+status_is 0; has adb/log "$AWAY"; swipe_then_tap
+verdict
+
+banner_case banner-text "[42,0][1038,473]"
+flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "Go" }'
+run_flow "$case_dir/flow.json"
+begin "banner: tapText asks the same"
+status_is 0; has out.txt "is over 'Go' at 200,350"; swipe_then_tap
+verdict
+
+banner_case banner-optional "[42,0][1038,473]"
+flow_file "$case_dir/flow.json" '{ "do": "optionalTapText", "value": "Go" }'
+run_flow "$case_dir/flow.json"
+begin "banner: optionalTapText asks the same"
+status_is 0; has out.txt "is over 'Go' at 200,350"; swipe_then_tap
+verdict
+
+banner_case banner-on-purpose "[0,0][1080,2400]" com.android.systemui
+run_flow "$case_dir/flow.json"
+begin "banner: a target in the shade itself is tapped, not swiped away"
+status_is 0; taps_are "200 350|"; lacks out.txt "notification banner"; lacks adb/log "input swipe"
+verdict
+
 # A wheel value with a " in it comes single-quoted, like any attribute (#100):
 # the wheel reader has to see it to count the row as turned.
 dev_case wheel-double-quote

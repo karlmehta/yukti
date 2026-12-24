@@ -20,6 +20,9 @@
 #   filter         the characters the field keeps; any other typed character
 #                  is dropped, as a digits-only field drops letters (#128)
 #   tap-fails      present: `input tap` exits 1
+#   banner         the region a notification banner takes touches in, as
+#                  "[42,0][1038,473]"; an `input swipe` removes it, after
+#                  the number of swipes in `banner-stays`, if that is there
 #   tap-delay      seconds every `input tap` takes, and swipe-delay every
 #                  `input swipe` - the time by kind (#213)
 #   screencap      "fail": exit 1; "hang": never answer; absent: a small PNG
@@ -102,6 +105,10 @@ def write(name, text):
 
 HELPER = "io.appium.uiautomator2.server"
 if args[:3] == ["shell", "input", "swipe"] and has("swipe-delay"): time.sleep(float(read("swipe-delay")))
+if args[:3] == ["shell", "input", "swipe"] and has("banner"):
+    left = int(read("banner-stays", "0") or 0)
+    if left: write("banner-stays", str(left - 1))
+    else: os.remove(path("banner"))
 if "uiautomator dump" in line:
     n = int(read("dumps", "0") or 0) + 1
     write("dumps", str(n))
@@ -282,6 +289,10 @@ elif args[:1] == ["shell"] and len(args) == 2 and args[1].startswith("dumpsys wi
     sys.stdout.write(read("modal") if read("modal").strip() else read("focus"))
 elif args == ["shell", "date", "+%s"]:
     print(int(time.time() + float(read("device-offset", "0") or 0)))
+elif args == ["shell", "dumpsys input | grep 'NotificationShade.*touchableRegion='"]:
+    # As on a device: no line while the shade takes no touches (grep: status 1).
+    if not read("banner").strip(): sys.exit(1)
+    print("      6: name=8ea02e5 NotificationShade, id=703, displayId=0, frame=[0,0][1080,2400], touchableRegion=%s, ownerPid=839" % read("banner").strip())
 elif args[:4] == ["logcat", "-b", "crash", "-d"]:
     mode = read("crash")
     if mode.strip() == "hang": time.sleep(120)

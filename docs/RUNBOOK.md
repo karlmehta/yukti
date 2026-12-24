@@ -438,6 +438,15 @@ wins - an element with no size is skipped.
 {"do":"assertId","value":"weight_card"}
 ```
 
+On Android a notification banner can cover the element: the banner is a window of
+the system, not in the app's tree, and a tap on it opens the notification. Before
+`tapId`, `tapText` and `optionalTapText` the engine asks the device where the
+notification shade takes touches (`dumpsys input`). A banner over the point is
+swiped away first, with up to three swipes, and the step says so; when it stays,
+the step fails as covered and nothing is tapped. After such a swipe Android shows
+no banner of the same app for a minute. A target in the shade itself is tapped as
+it is.
+
 `tapId` taps the centre of the element unless the step says where: `"at"` names
 a point inside it as whole shares of its width and height, from its left and top
 edge. A slider with stops often has one id on the whole track, and its middle

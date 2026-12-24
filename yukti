@@ -2926,7 +2926,48 @@ tap_checked(){ local q="$1" mode="$2" x="$3" y="$4" v; v="$(ihit "$q" "$mode" "$
     covered*) die "'$q' at $x,$y is covered by ${v#covered } - not tapped, the touch would go to that instead";;
     *) warn "could not read what is under '$q' at $x,$y - tapping as before";;
   esac
+  shade_clear "$q" "$x" "$y"
   tap "$x" "$y"; }
+# A heads-up banner is a window of the system, so the tree of the app does not
+# show it and the hit test above cannot see it. A tap on it opens the
+# notification, and the step used to pass. It cannot be put right after the tap:
+# the screen of the notification is already on its way. So the device is asked
+# before the tap: `dumpsys input` lists the window of the shade, with the region
+# it takes touches in, only while it takes any (about 30 ms on an emulator).
+# Not asked when the tree on the screen is the shade itself: a step that taps a
+# notification means to. No answer from the device = the tap goes, as before.
+# shade_at <x> <y> - does the shade take a touch at this point?
+shade_at(){ local line tree="$HELD_TREE"
+  if [ -z "$tree" ] && [ -n "${YUKTI_LAST_TREE:-}" ]; then tree="$(cat "$YUKTI_LAST_TREE" 2>/dev/null)" || tree=""; fi
+  case "$tree" in *'package="com.android.systemui"'*) return 1;; esac
+  line="$(timed point adb adb shell "dumpsys input | grep 'NotificationShade.*touchableRegion='" </dev/null 2>/dev/null)" || return 1
+  case "$line" in *touchableRegion=\[*) ;; *) return 1;; esac
+  printf '%s' "$line" | "$PY" -c '
+import re,sys
+x,y=int(sys.argv[1]),int(sys.argv[2])
+for r in re.findall(r"touchableRegion=([^ ]*)", sys.stdin.read()):
+    n=[int(v) for v in re.findall(r"-?\d+", r)]
+    for i in range(0,len(n)-3,4):
+        if n[i]<=x<n[i+2] and n[i+1]<=y<n[i+3]: sys.exit(0)
+sys.exit(1)' "$1" "$2"; }
+# shade_clear <what> <x> <y> - before a tap: a banner over the point is swiped
+# away, up from the point itself, so the swipe starts on the banner whatever its
+# height. Up to three swipes: banners that came together show one after another.
+# For about half a second after a swipe the shade takes the touches of the whole
+# screen, so the point is asked again until it is free. The step fails, nothing
+# tapped, when it does not get free. `cmd statusbar collapse` does not remove a
+# banner. After a swipe Android shows no banner of that app for a minute.
+shade_clear(){ local i
+  is_android || return 0
+  apaths
+  shade_at "$2" "$3" || return 0
+  warn "a notification banner is over '$1' at $2,$3 - swiping it away before the tap"
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    case "$i" in 1|5|9) timed swipe adb adb shell input swipe "$2" "$3" "$2" 0 120 </dev/null >/dev/null 2>&1 || true;; esac
+    sleep 0.3
+    shade_at "$2" "$3" || return 0
+  done
+  die "'$1' at $2,$3 is covered by a notification banner that three swipes did not remove - not tapped, the touch would go to the banner"; }
 # A lookup has three outcomes, not two: coordinates, "no such element", and
 # "the screen could not be read at all". The third one used to arrive as the
 # second, because `die` inside aui/ui exits a command-substitution subshell and
@@ -2983,7 +3024,7 @@ tap_text_optional(){ local xy st=0 v idx="${2:-}"; xy="$(find_el "$1" text exact
     covered*) warn "optional '$1' is covered by ${v#covered } - not tapped"; return 0;;
     *) warn "could not read what is under optional '$1' at ${xy/ /,} - tapping as before";;
   esac; }
-  [ -n "$xy" ] && { tap $xy || die "optional tap '$1': the device refused the tap"; ok "optional tap '$1'"; } || warn "optional '$1' not present — skipped"; }
+  [ -n "$xy" ] && { shade_clear "$1" $xy; tap $xy || die "optional tap '$1': the device refused the tap"; ok "optional tap '$1'"; } || warn "optional '$1' not present — skipped"; }
 # Auto-dismiss the interstitials that derail flows (Save Password, notifications, promos…)
 # only SAFE interstitial labels — never Cancel/Close/OK (those navigate/confirm)
 # A label is the WHOLE text or description of an element, in any case (#230): a
