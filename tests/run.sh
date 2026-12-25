@@ -5059,12 +5059,13 @@ status_is 1; has out.txt "is covered by the edge of its list, which ends at y 22
 verdict
 
 # The last read, after the time of the search is over, judges the list as well.
+# One swipe or two fit in the second, by the speed of the machine: not counted.
 dev_case out-late
 screen "$case_dir/adb/dump-1.xml" "$(pframe "$(osheet 2200 992 1000)")"
 flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target", "direction": "up" }'
 run_flow "$case_dir/flow.json" YUKTI_SCROLL_BUDGET=1
 begin "out of the list: the time of the search runs out with the id outside its list, and the step fails and says so"
-status_is 1; count_is adb/log "input swipe" 1; has out.txt "outside the visible part of its list, and the swipes did not bring it in"
+status_is 1; has adb/log "input swipe"; has out.txt "outside the visible part of its list, and the swipes did not bring it in"
 verdict
 
 dev_case out-optional
