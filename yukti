@@ -1649,6 +1649,62 @@ app_relaunch(){ local pid now
   [ -n "$now" ] || die "relaunch: $APP_ID is in front, and the device lists no process of it"
   [ "$now" != "$pid" ] || die "relaunch: $APP_ID is the same process as before ($pid) - it was not stopped"
   ok "relaunch: $APP_ID started again as a new process (${pid:-none} -> $now), its data kept"; }
+# openNotifications, closeNotifications (#252): the notification shade on Android,
+# Notification Center on iOS. The steps that look and tap need nothing new: with
+# the shade open the tree of the screen is the shade's, so waitFor finds a
+# notification by its text and tapText taps it (shade_clear lets a tap on the
+# shade itself through, see shade_target).
+#
+# Like background, each asks the device what is on the screen afterwards. A shade
+# that is already the way the step wants it is left alone: a tap on a
+# notification closes it, so a close after that has nothing to do.
+# shade_open - is the shade the screen now? 0 yes, 1 no; a screen that could not
+# be read stops the step with the reason aui gave.
+shade_open(){ local tree
+  tree="$(HELD_TREE="" aui)" || exit 1
+  case "$tree" in *'package="com.android.systemui"'*) return 0;; esac
+  return 1; }
+# shade_wait <0|1> <seconds> - ask every half second until shade_open answers $1.
+shade_wait(){ local want="$1" n=$(( $2 * 2 )) st
+  while :; do st=0; shade_open || st=$?
+    [ "$st" -ne "$want" ] || return 0
+    n=$((n - 1)); [ "$n" -gt 0 ] || return 1
+    pause_s .5 shade quiet; done; }
+# iOS has no command for it, so it is the gesture: down from the top edge, up
+# from the bottom one. What is in front is named by the root of the tree
+# (app_front), and the step waits for that name to change.
+ios_front_moved(){ local was="$1" n=10 st
+  while :; do st=0; app_front || st=$?
+    [ "$st" = 2 ] || [ "$APP_SEEN" = "$was" ] || return 0
+    n=$((n - 1)); [ "$n" -gt 0 ] || return 1
+    pause_s .5 shade quiet; done; }
+notifications_open(){ local was
+  if is_android; then apaths
+    if shade_open; then ok "openNotifications: the shade is open already"; return; fi
+    timed key adb adb shell cmd statusbar expand-notifications </dev/null >/dev/null 2>&1 || die "openNotifications: the device refused to open the notification shade"
+    shade_wait 0 5 || die "openNotifications: the notification shade is not on the screen 5 s after it was opened"
+    ok "openNotifications: the notification shade is open"; return; fi
+  bg_app openNotifications
+  app_front || [ $? = 1 ] || die "openNotifications: could not read what is in front"
+  was="$APP_SEEN"
+  swipe_step "50%" "0%" "50%" "80%" || exit 1
+  ios_front_moved "$was" || die "openNotifications: Notification Center did not open - in front: $was"
+  ok "openNotifications: Notification Center is open"; }
+notifications_close(){ local was st=0
+  if is_android; then apaths
+    if ! shade_open; then ok "closeNotifications: the shade is closed already"; return; fi
+    timed key adb adb shell cmd statusbar collapse </dev/null >/dev/null 2>&1 || die "closeNotifications: the device refused to close the notification shade"
+    shade_wait 1 5 || die "closeNotifications: the notification shade is still on the screen 5 s after it was closed"
+    ok "closeNotifications: the notification shade is closed"; return; fi
+  bg_app closeNotifications
+  # With the app in front a swipe up from the bottom edge would leave the app.
+  app_front || st=$?
+  [ "$st" != 2 ] || die "closeNotifications: could not read what is in front"
+  if [ "$st" = 0 ]; then ok "closeNotifications: Notification Center is closed already"; return; fi
+  was="$APP_SEEN"
+  swipe_step "50%" "99%" "50%" "20%" || exit 1
+  ios_front_moved "$was" || die "closeNotifications: Notification Center did not close - in front: $was"
+  ok "closeNotifications: Notification Center is closed$(seen_words)"; }
 # setPermission (#51): one named permission of the app of this run, set before
 # it starts. Nothing else decided what a run starts with: the device kept what
 # the run before it left, a suite that grants everything up front cannot reach
@@ -7255,7 +7311,7 @@ fixture_step(){ local out st=0
     *) die "$(cat "$FLOW_BOUND.err")";;
   esac; }
 # ── deterministic flow runner: a JSON list of steps ──────────────────────────
-# step keys: include[with]|launch|stopApp|clearState|background|foreground|relaunch|wait|waitFor[timeout,match]|waitForId[timeout]|
+# step keys: include[with]|launch|stopApp|clearState|background|foreground|relaunch|openNotifications|closeNotifications|wait|waitFor[timeout,match]|waitForId[timeout]|
 #            waitForNotText[timeout,match]|waitForNotId[timeout]|screenshot|
 #            openUrl|setPermission[state]|tap[x,y]|tapText[timeout]|optionalTapText|tapId[at]|type|clearText[x,y]|clearTextId|pressKey|hideKeyboard|
 #            scroll|swipe[x,y,toX,toY]|scrollToText[direction,edges,timeout]|scrollToId[direction,edges,timeout]|dismiss|assertText[match]|assertId|assertNotText[match]|assertNotId|
@@ -7363,7 +7419,7 @@ cond_words(){ local spec="$1" pair kind val out=""
     esac
   done
   printf '%s' "$out"; }
-FLOW_VERBS="launch stopApp clearState background foreground relaunch openUrl setPermission fixture wait waitFor waitForId waitForNotText waitForNotId screenshot tap tapText optionalTapText tapId type clearText clearTextId pressKey hideKeyboard scroll swipe scrollToText scrollToId dismiss assertText assertId assertNotText assertNotId assertBox assertBoxId assertCount assertCountId assertNumber turnWheel swipeId swipeText"
+FLOW_VERBS="launch stopApp clearState background foreground relaunch openNotifications closeNotifications openUrl setPermission fixture wait waitFor waitForId waitForNotText waitForNotId screenshot tap tapText optionalTapText tapId type clearText clearTextId pressKey hideKeyboard scroll swipe scrollToText scrollToId dismiss assertText assertId assertNotText assertNotId assertBox assertBoxId assertCount assertCountId assertNumber turnWheel swipeId swipeText"
 # The steps a condition switched off. They keep their numbers - the numbering is
 # end to end, and a skipped step that gave its number away would move every step
 # after it - they say so on the console, and they land in the report as `skipped`
@@ -8612,6 +8668,7 @@ PY
                     # A typo of a few zeros would hold the run for hours.
                     [ "${#val}" -le 3 ] && [ "${val:-0}" -le 600 ] 2>/dev/null || die "step $FLOW_IDX 'background': $val seconds - the most is 600";;
         foreground|relaunch) [ -z "$val" ] || die "step $FLOW_IDX '$do_' does not take a \"value\" - it acts on the app of \$YUKTI_VARIANT";;
+        openNotifications|closeNotifications) [ -z "$val" ] || die "step $FLOW_IDX '$do_' does not take a \"value\" - it opens or closes the whole list; to find a notification in it use waitFor, to open it tapText";;
       esac
       # Everything above this line is answerable without a device. Everything
       # below it touches one.
@@ -8680,6 +8737,8 @@ PY
         background)  app_background "${val:-0}";;
         foreground)  app_foreground;;
         relaunch)    app_relaunch;;
+        openNotifications)  notifications_open;;
+        closeNotifications) notifications_close;;
         openUrl)     open_url "$val";;
         setPermission) set_permission "$val" "$stt";;
         fixture)     say "fixture '$val'"; fixture_step "$val" "$fxw";;
@@ -8839,7 +8898,7 @@ ${_yk_B}yukti v$YUKTI_VERSION${_yk_R} — YUKTI — smart mobile-app QA automati
   yukti assert-not-id "<id>"
                             assert no element with this id is on the current screen
 
-  flow steps: wait · waitFor · waitForId · waitForNotText · waitForNotId · screenshot · tap · tapText · optionalTapText · tapId · scroll · swipe · scrollToText · scrollToId · dismiss · type · clearText · clearTextId · pressKey · hideKeyboard · assertText · assertId · assertNotText · assertNotId · assertBox · assertBoxId · assertCount · assertCountId · assertNumber · turnWheel · swipeId · swipeText · launch · stopApp · clearState · background · foreground · relaunch · openUrl · setPermission · fixture · include
+  flow steps: wait · waitFor · waitForId · waitForNotText · waitForNotId · screenshot · tap · tapText · optionalTapText · tapId · scroll · swipe · scrollToText · scrollToId · dismiss · type · clearText · clearTextId · pressKey · hideKeyboard · assertText · assertId · assertNotText · assertNotId · assertBox · assertBoxId · assertCount · assertCountId · assertNumber · turnWheel · swipeId · swipeText · launch · stopApp · clearState · background · foreground · relaunch · openNotifications · closeNotifications · openUrl · setPermission · fixture · include
               (clearText · clearTextId · pressKey · hideKeyboard · assertBox · assertBoxId: measured on Android, iOS not yet run;
                hideKeyboard's Back-first order on Android not yet run either;
               swipe and a share of the screen: not yet run on either platform)
@@ -8847,6 +8906,8 @@ ${_yk_B}yukti v$YUKTI_VERSION${_yk_R} — YUKTI — smart mobile-app QA automati
               background sends the app of \$YUKTI_VARIANT to the home screen for "value" seconds (0 when none) and
               leaves it there; foreground brings it back and fails when it returns as a new process; relaunch
               stops it and starts it again with its data kept. Each checks which app is in front afterwards
+              openNotifications opens the notification shade (Notification Center on iOS), closeNotifications
+              closes it; in between waitFor finds a notification by its text and tapText opens it
               setPermission sets one permission of the app of \$YUKTI_VARIANT before it starts: "value" is
               notifications, camera, microphone, location, photos, contacts, calendar, motion, reminders,
               health, or an Android name with a dot; "state" is granted, denied or unset. A permission the
