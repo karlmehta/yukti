@@ -4915,6 +4915,98 @@ begin "pinned bar: with edges clear and no bar, 1500 is clear as before - 0 swip
 status_is 0; lacks adb/log "input swipe"
 verdict
 
+# ── an element outside the list that holds it (#264) ────────────────────────
+# A bottom sheet over a page: the page has a list of its own (200 to 2200), the
+# sheet's list starts at 1000, under the head of the sheet. A row scrolled out of
+# the sheet's list stays in the tree with a frame at the edge it left by. Its
+# centre is in the band of the screen, and on main it passed with 0 swipes and
+# the tap went to the head of the sheet.
+# osheet <list foot> <target top> <target foot> [prefix] - the page and the sheet.
+osheet(){ printf '%s<node index="0" text="" resource-id="com.example:id/sheet-list" class="android.widget.ScrollView" package="com.example" content-desc="" scrollable="true" bounds="[0,1000][1080,%s]">' "$(dlist P)" "$1"
+  printf '<node index="0" text="Weigh in" resource-id="com.example:id/target" class="android.widget.Button" package="com.example" content-desc="" clickable="true" scrollable="false" bounds="[40,%s][1040,%s]" />' "$2" "$3"
+  printf '<node index="0" text="%s 1" resource-id="" class="android.widget.TextView" package="com.example" content-desc="" scrollable="false" bounds="[40,1300][1040,1400]" /><node index="0" text="%s 2" resource-id="" class="android.widget.TextView" package="com.example" content-desc="" scrollable="false" bounds="[40,1600][1040,1700]" /></node>' "${4:-S}" "${4:-S}"; }
+
+dev_case out-above
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(osheet 2200 992 1000)")"
+screen "$case_dir/adb/dump-2.xml" "$(pframe "$(osheet 2200 1100 1200 T)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target", "direction": "up" }' '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "out of the list: scrollToId brings an id above the top of its list into it, by a swipe inside that list and not the page's, and the tap goes to it"
+status_is 0; count_is adb/log "input swipe" 1; has adb/log "input swipe 540 1350 540 1830 "
+has out.txt "the target is at y 996, outside its list, which shows y 1000..2200"
+has adb/log "input tap 540 1150"; lacks adb/log "input tap 540 996"
+verdict
+
+# The direction of the step does not matter once the element is seen.
+dev_case out-below
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(osheet 1800 1800 1900)")"
+screen "$case_dir/adb/dump-2.xml" "$(pframe "$(osheet 1800 1450 1550 T)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target", "direction": "up" }' '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "out of the list: an id below the foot of its list is swiped up into it, and the tap goes to it"
+status_is 0; count_is adb/log "input swipe" 1; has adb/log "input swipe 540 1650 540 1330 "
+has out.txt "the target is at y 1850, outside its list, which shows y 1000..1800"
+has adb/log "input tap 540 1500"; lacks adb/log "input tap 540 1850"
+verdict
+
+dev_case out-ended
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(osheet 2200 992 1000)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target", "direction": "up" }'
+run_flow "$case_dir/flow.json"
+begin "out of the list: a list that does not move leaves the id outside, and the step fails and says so"
+status_is 1; has out.txt "scrollToId: id 'target' is at 540 996, outside the visible part of its list, and the swipes did not bring it in"
+verdict
+
+dev_case out-ended-clear
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(osheet 2200 992 1000)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target", "direction": "up", "edges": "clear" }'
+run_flow "$case_dir/flow.json"
+begin "out of the list: with edges clear the same id is not clear, judged by its own list and not by the page's"
+status_is 1; has out.txt "lies wholly above the visible part of the list, which starts at y 1000"
+verdict
+
+dev_case out-tap
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(osheet 2200 992 1000)")"
+flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "out of the list: tapId on an id above its list fails with the reason, nothing tapped"
+status_is 1; has out.txt "'target' at 540,996 is covered by the edge of its list, which starts at y 1000 - not tapped"; lacks adb/log "input tap"
+verdict
+
+dev_case out-tap-below
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(osheet 1800 1800 1900)")"
+flow_file "$case_dir/flow.json" '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "out of the list: tapId on an id below its list fails with the reason, nothing tapped"
+status_is 1; has out.txt "'target' at 540,1850 is covered by the edge of its list, which ends at y 1800 - not tapped"; lacks adb/log "input tap"
+verdict
+
+dev_case out-tap-text
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(osheet 2200 992 1000)")"
+flow_file "$case_dir/flow.json" '{ "do": "tapText", "value": "Weigh in" }'
+run_flow "$case_dir/flow.json"
+begin "out of the list: tapText whose search could not bring the label in does not tap beside the list"
+status_is 1; has out.txt "'Weigh in' at 540,996 is covered by the edge of its list"; lacks adb/log "input tap"
+verdict
+
+# A row cut by the edge with its centre inside the list: on the screen, as before.
+dev_case out-cut-row
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(osheet 2200 950 1050)")"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target", "direction": "up" }' '{ "do": "tapId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "out of the list: a row cut by the edge, its centre on the first line of the list, is on the screen - 0 swipes, tapped"
+status_is 0; lacks adb/log "input swipe"; has adb/log "input tap 540 1000"; lacks out.txt "outside its list"
+verdict
+
+# assertId is not changed by #264: it asks about bars only.
+dev_case out-assert
+screen "$case_dir/adb/dump-1.xml" "$(pframe "$(osheet 2200 992 1000)")"
+flow_file "$case_dir/flow.json" '{ "do": "assertId", "value": "target" }'
+run_flow "$case_dir/flow.json"
+begin "out of the list: assertId answers as before #264"
+status_is 0; has out.txt "assert id: 'target' on screen at 540 996"
+verdict
+
 # The id that is the query exactly outranks a clickable child whose id begins
 # with it. The card stands from 1660 to 2180 at the end of the list, with a
 # raised tab over its lower part; its first row is clickable and its id begins
