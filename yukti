@@ -2717,14 +2717,19 @@ print("covered",cover)
 # tree is flat (there the tap's hit test stops the tap). And it cannot see that
 # a bar lets touches through (a wide transparent layer at the foot of the
 # screen, drawn before a small button inside it): such a layer reads as a bar.
-# A row scrolled out of its list (#264) stays in the tree too, with a thin frame
-# at the edge it left by: in a bottom sheet whose list started at y 963 the
-# header above it was [45,955][1035,963]. The band is a share of the screen and
-# takes it as on the screen when the list starts lower than the band; the tap
-# goes to what lies above the list. So the centre has to be inside the lists
+# A row scrolled out of its list (#264) stays in the tree too, with a frame
+# outside the list: from the far edge of the row to the edge of the list it left
+# by, a few pixels or a few hundred high (a header [45,955][1035,963] and a
+# counter [42,704][1038,963] above a list that starts at y 963). Android clips
+# each edge of a frame to the parent by itself and does not intersect the two
+# (View.mapRectFromViewToWindowCoords). The band is a share of the screen and
+# takes such a row as on the screen when the list starts lower than the band; the
+# tap goes to what lies above the list. So the centre has to be inside the lists
 # that hold the element (pin_span), on y only: a strip that scrolls sideways is
-# not judged on x. On 231 saved trees of failed flows, 2021 touchable nodes in
-# lists, none had its centre out of its list.
+# not judged on x. On 1956 saved trees of failed flows 577 nodes with an id or a
+# text had their centre outside a list that holds them, 80 of them touchable:
+# 574 are such frames, 3 are parts of a drawing past the edge of the list. None
+# is an element the user sees.
 # No single quote in here: it is put in front of single-quoted Python below.
 PIN_PY='
 import re as _pre
