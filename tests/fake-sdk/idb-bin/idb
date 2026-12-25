@@ -39,6 +39,10 @@
 #                  answers with SpringBoard's root alone, labelled " ". `ui button
 #                  HOME` puts it there unless `home-ignored` is there; the fake
 #                  xcrun's `simctl launch` takes it away (#53)
+#   center         present: Notification Center is open - `ui describe-all`
+#                  answers with center.json. With `center.json` there, a `ui
+#                  swipe` down opens it and one up closes it, unless
+#                  `center-stuck` is there (#252)
 #   stale          present: the companion is lost - `ui describe-all` exits 1
 #                  with nothing on stdout, and `connect` brings it back (removes
 #                  the file) (#175)
@@ -126,6 +130,9 @@ elif ops[:2] == ["ui", "describe-all"] and has("blank") and read("blank").strip(
     sys.stdout.write(json.dumps([{"type": "Application", "role_description": "application", "AXLabel": read("blank-label") or None,
                                   "AXFrame": "{{0, 0}, {0, 0}}", "frame": {"x": 0, "y": 0, "width": 0, "height": 0},
                                   "pid": pid}]))
+elif ops[:2] == ["ui", "describe-all"] and has("center"):
+    write("describes", str(int(read("describes", "0") or 0) + 1))
+    sys.stdout.write(read("center.json"))
 elif ops[:2] == ["ui", "describe-all"] and has("home"):
     write("describes", str(int(read("describes", "0") or 0) + 1))
     sys.stdout.write(json.dumps([{"type": "Application", "role_description": "application", "AXLabel": " ",
@@ -175,6 +182,10 @@ elif ops[:2] == ["ui", "key"]:
     if ops[2:] == ["42"]: write("typed", read("typed")[:-1])
     if ops[2:] == ["40"] and has("return-closes") and has("keyboard"): os.remove(path("keyboard"))
 elif ops[:2] == ["ui", "swipe"]:
+    if has("center.json") and not has("center-stuck"):
+        y1, y2 = float(ops[-3]), float(ops[-1])
+        if y2 > y1: write("center", "")
+        elif has("center"): os.remove(path("center"))
     if has("drag-closes") and has("keyboard"): os.remove(path("keyboard"))
     if has("drag-closes") and has("keypad"): os.remove(path("keypad"))
 elif ops[:2] == ["ui", "describe-point"] and has("point.json"):

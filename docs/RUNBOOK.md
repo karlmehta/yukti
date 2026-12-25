@@ -194,7 +194,7 @@ Flows are JSON in `flows/`. Steps: `wait`, `waitFor`, `waitForId` (one id, or a 
 `clearTextId`, `pressKey`, `hideKeyboard`, `scroll`, `swipe {x,y,toX,toY}`, `scrollToText`, `scrollToId`,
 `dismiss`, `assertText`, `assertId`, `assertBox`, `assertBoxId`, `assertCount`,
 `assertCountId`, `assertNumber`, `swipeId`, `swipeText`, `launch`,
-`stopApp`, `clearState`, `background`, `foreground`, `relaunch`, `fixture`, `include`. Recorded coordinates are
+`stopApp`, `clearState`, `background`, `foreground`, `relaunch`, `openNotifications`, `closeNotifications`, `fixture`, `include`. Recorded coordinates are
 **points**
 (iPhone 16 Pro = 402×874), scaled to the screen the run is on; a coordinate may
 also be a share of the screen (`"50%"`), see "A place on the screen, and a swipe". Prefer `tapText` (finds by accessibility label) over
@@ -1672,6 +1672,29 @@ Neither half has been run on a device by the engine yet: the Android half is
 built from the commands `launch` and `stopApp` already send, the iOS half from
 the documentation and that one measurement, and the engine's tests drive both
 through fakes.
+
+### The notification shade
+
+```json
+{"do":"openNotifications"},
+{"do":"waitFor","value":"Test reminder","timeout":30},
+{"do":"tapText","value":"Test reminder"}
+```
+
+`openNotifications` opens the notification shade, `closeNotifications` closes it
+(#252). While it is open the screen a step reads is the shade, so the steps that
+look and tap work in it as they do in the app. A tap on a notification closes the
+shade and opens the app. On Android a flow that opened the shade and stopped before
+`closeNotifications` has it closed at the end, after the screenshot of the failure;
+on iOS nothing closes it. Android: `cmd statusbar expand-notifications` and
+`collapse`, and the tree is read afterwards to see that the shade came or went.
+iOS: a swipe down from the top edge and up from the bottom one, and the root of
+the tree has to change its name. Measured on an Android 15 emulator over an app:
+open, close, close again, a tap on a text message's notification (its app came to
+the front), and a flow that failed with the shade open, which was closed at the
+end. Not measured: a tap on one line inside a collapsed group of notifications.
+The iOS half has not been run on a device yet; the engine's tests drive it through
+fakes.
 
 ### The state of the system: prepare and teardown
 

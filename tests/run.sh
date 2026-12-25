@@ -9259,6 +9259,137 @@ run_ibg(){ local f="$1"; shift
   FAKE_XCRUN_DIR="$case_dir/xcrun" YUKTI_VARIANT=app YUKTI_CONFIG="$case_dir/cfg.json" "$@"; }
 PY3="$(command -v python3)"
 
+# ── the notification shade (#252) ───────────────────────────────────────────
+# shade_case <name> - the app on the screen, and behind the shade one
+# notification, "Test reminder", its centre 540,460.
+shade_case(){ bg_case "$1"
+  screen "$case_dir/adb/dump-1.xml" "$(node Button go Go)"
+  screen "$case_dir/adb/shade.xml" \
+    '<node class="android.widget.TextView" package="com.android.systemui" text="Test reminder" resource-id="android:id/title" clickable="true" bounds="[40,400][1040,520]" />'; }
+OPEN_N='{ "do": "openNotifications" }'; CLOSE_N='{ "do": "closeNotifications" }'
+
+shade_case shade-find-tap
+flow_file "$case_dir/flow.json" "$OPEN_N" '{ "do": "waitFor", "value": "Test reminder" }' '{ "do": "tapText", "value": "Test reminder" }' '{ "do": "waitForId", "value": "go" }'
+run_bg "$case_dir/flow.json"
+begin "notifications: open the shade, wait for one by its text, tap it, the app is there"
+status_is 0; fake_used; has adb/log "shell cmd statusbar expand-notifications"; has out.txt "openNotifications: the notification shade is open"; taps_are "540 460|"; lacks adb/log "input swipe"
+verdict
+
+shade_case shade-open-close
+flow_file "$case_dir/flow.json" "$OPEN_N" "$CLOSE_N" '{ "do": "assertId", "value": "go" }'
+run_bg "$case_dir/flow.json"
+begin "notifications: opened and closed, the screen of the app is back"
+status_is 0; has adb/log "shell cmd statusbar collapse"; has out.txt "closeNotifications: the notification shade is closed"; count_is adb/log "statusbar collapse" 1
+verdict
+
+shade_case shade-missing
+flow_file "$case_dir/flow.json" "$OPEN_N" '{ "do": "waitFor", "value": "Another one", "timeout": 1 }'
+run_bg "$case_dir/flow.json"
+begin "notifications: one that is not in the shade fails the wait"
+status_is 1; has out.txt "Another one"; taps_are ""
+verdict
+
+shade_case shade-not-opened
+touch "$case_dir/adb/shade-stuck"
+flow_file "$case_dir/flow.json" "$OPEN_N"
+run_bg "$case_dir/flow.json"
+begin "notifications: a shade that did not open fails the step"
+status_is 1; has out.txt "openNotifications: the notification shade is not on the screen, read ten times after it was opened"; count_is adb/log "statusbar collapse" 1
+verdict
+
+shade_case shade-not-closed
+touch "$case_dir/adb/shade-stuck" "$case_dir/adb/shade"
+flow_file "$case_dir/flow.json" "$CLOSE_N"
+run_bg "$case_dir/flow.json"
+begin "notifications: a shade that did not close fails the step"
+status_is 1; has out.txt "closeNotifications: the notification shade is still on the screen, read ten times after it was closed"
+verdict
+
+shade_case shade-refused
+touch "$case_dir/adb/shade-refused"
+flow_file "$case_dir/flow.json" "$OPEN_N"
+run_bg "$case_dir/flow.json"
+begin "notifications: a device that refuses the command fails the step by that name"
+status_is 1; has out.txt "openNotifications: the device refused to open the notification shade"
+verdict
+
+shade_case shade-already
+touch "$case_dir/adb/shade"
+flow_file "$case_dir/flow.json" "$OPEN_N" "$CLOSE_N" "$CLOSE_N"
+run_bg "$case_dir/flow.json"
+begin "notifications: a shade already as the step wants it is left alone, and said"
+status_is 0; has out.txt "openNotifications: the shade is open already"; has out.txt "closeNotifications: the shade is closed already"
+lacks adb/log "expand-notifications"; count_is adb/log "statusbar collapse" 1
+verdict
+
+shade_case shade-late
+echo 2 > "$case_dir/adb/shade-late"
+flow_file "$case_dir/flow.json" "$OPEN_N" '{ "do": "assertText", "value": "Test reminder" }'
+run_bg "$case_dir/flow.json"
+begin "notifications: a shade that takes a moment to come is waited for"
+status_is 0; has out.txt "openNotifications: the notification shade is open"
+verdict
+
+shade_case shade-close-refused
+touch "$case_dir/adb/shade-refused" "$case_dir/adb/shade"
+flow_file "$case_dir/flow.json" "$CLOSE_N"
+run_bg "$case_dir/flow.json"
+begin "notifications: a device that refuses to close fails the step by that name"
+status_is 1; has out.txt "closeNotifications: the device refused to close the notification shade"
+verdict
+
+# The most common failure: the notification never came. The screenshot is taken
+# with the shade still there, and the next flow finds the app.
+shade_case shade-left-open
+flow_file "$case_dir/flow.json" "$OPEN_N" '{ "do": "waitFor", "value": "Another one", "timeout": 1 }'
+run_bg "$case_dir/flow.json"
+begin "notifications: a flow that failed with the shade open closes it, after the screenshot"
+status_is 1; file_absent adb/shade; count_is adb/log "statusbar collapse" 1
+got="$(grep -oE 'screencap|statusbar collapse' "$case_dir/adb/log" | tr '\n' '|')"
+[ "$got" = "screencap|statusbar collapse|" ] || no "the order was '$got'"
+verdict
+
+shade_case shade-not-ours
+touch "$case_dir/adb/shade"
+flow_file "$case_dir/flow.json" '{ "do": "waitFor", "value": "Another one", "timeout": 1 }'
+run_bg "$case_dir/flow.json"
+begin "notifications: a flow that opened no shade closes none at its end"
+status_is 1; lacks adb/log "statusbar"
+verdict
+
+new_case shade-value
+flow_file "$case_dir/open.json" '{ "do": "openNotifications", "value": "Test reminder" }'
+expect "notifications: open takes no value" 1 "step 1 'openNotifications' does not take a \"value\"" check "$case_dir/open.json"
+flow_file "$case_dir/close.json" '{ "do": "closeNotifications", "value": "x" }'
+expect "notifications: close takes no value" 1 "step 1 'closeNotifications' does not take a \"value\"" check "$case_dir/close.json"
+
+# iOS: Notification Center is the screen while it is open, its root another name.
+icenter_case(){ ibg_case "$1"; echo "402 874" > "$case_dir/idb/screen"
+  tree "$case_dir/idb/center.json" '{"type":"Application","role_description":"application","AXLabel":"Notification Center","frame":{"x":0,"y":0,"width":402,"height":874}}'; }
+icenter_case ios-center
+flow_file "$case_dir/flow.json" "$OPEN_N" "$CLOSE_N" "$CLOSE_N"
+run_ibg "$case_dir/flow.json"
+begin "notifications on iOS: down from the top opens, up from the bottom closes, a closed one gets no swipe"
+status_is 0; has out.txt "openNotifications: Notification Center is open"; has out.txt "closeNotifications: Notification Center is closed"
+has out.txt "closeNotifications: Notification Center is closed already"; count_is idb/log "ui swipe" 2; has idb/log "201 0 201 699"; has idb/log "201 865 201 174"
+verdict
+
+icenter_case ios-center-not-closed
+touch "$case_dir/idb/center" "$case_dir/idb/center-stuck"
+flow_file "$case_dir/flow.json" "$CLOSE_N"
+run_ibg "$case_dir/flow.json"
+begin "notifications on iOS: a swipe that closed nothing fails the step"
+status_is 1; has out.txt "closeNotifications: Notification Center did not close - in front: Notification Center"
+verdict
+
+icenter_case ios-center-stuck
+touch "$case_dir/idb/center-stuck"
+flow_file "$case_dir/flow.json" "$OPEN_N"
+run_ibg "$case_dir/flow.json"
+begin "notifications on iOS: a swipe that opened nothing fails the step"
+status_is 1; has out.txt "openNotifications: Notification Center did not open - in front: Example App"
+verdict
+
 ibg_case ios-bg-and-back
 flow_file "$case_dir/flow.json" '{ "do": "background" }' '{ "do": "foreground" }'
 run_ibg "$case_dir/flow.json"
