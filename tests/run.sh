@@ -9117,7 +9117,7 @@ touch "$case_dir/adb/shade-stuck"
 flow_file "$case_dir/flow.json" "$OPEN_N"
 run_bg "$case_dir/flow.json"
 begin "notifications: a shade that did not open fails the step"
-status_is 1; has out.txt "openNotifications: the notification shade is not on the screen 5 s after it was opened"
+status_is 1; has out.txt "openNotifications: the notification shade is not on the screen, read ten times after it was opened"
 verdict
 
 shade_case shade-not-closed
@@ -9125,7 +9125,7 @@ touch "$case_dir/adb/shade-stuck" "$case_dir/adb/shade"
 flow_file "$case_dir/flow.json" "$CLOSE_N"
 run_bg "$case_dir/flow.json"
 begin "notifications: a shade that did not close fails the step"
-status_is 1; has out.txt "closeNotifications: the notification shade is still on the screen 5 s after it was closed"
+status_is 1; has out.txt "closeNotifications: the notification shade is still on the screen, read ten times after it was closed"
 verdict
 
 shade_case shade-refused
@@ -9145,6 +9145,41 @@ status_is 0; has out.txt "openNotifications: the shade is open already"; has out
 lacks adb/log "expand-notifications"; count_is adb/log "statusbar collapse" 1
 verdict
 
+shade_case shade-late
+echo 2 > "$case_dir/adb/shade-late"
+flow_file "$case_dir/flow.json" "$OPEN_N" '{ "do": "assertText", "value": "Test reminder" }'
+run_bg "$case_dir/flow.json"
+begin "notifications: a shade that takes a moment to come is waited for"
+status_is 0; has out.txt "openNotifications: the notification shade is open"
+verdict
+
+shade_case shade-close-refused
+touch "$case_dir/adb/shade-refused" "$case_dir/adb/shade"
+flow_file "$case_dir/flow.json" "$CLOSE_N"
+run_bg "$case_dir/flow.json"
+begin "notifications: a device that refuses to close fails the step by that name"
+status_is 1; has out.txt "closeNotifications: the device refused to close the notification shade"
+verdict
+
+# The most common failure: the notification never came. The screenshot is taken
+# with the shade still there, and the next flow finds the app.
+shade_case shade-left-open
+flow_file "$case_dir/flow.json" "$OPEN_N" '{ "do": "waitFor", "value": "Another one", "timeout": 1 }'
+run_bg "$case_dir/flow.json"
+begin "notifications: a flow that failed with the shade open closes it, after the screenshot"
+status_is 1; file_absent adb/shade; count_is adb/log "statusbar collapse" 1
+got="$(grep -oE 'screencap|statusbar collapse' "$case_dir/adb/log" | tr '\n' '|')"
+[ "$got" = "screencap|statusbar collapse|" ] || no "the order was '$got'"
+verdict
+
+shade_case shade-not-ours
+touch "$case_dir/adb/shade"
+flow_file "$case_dir/flow.json" '{ "do": "waitFor", "value": "Another one", "timeout": 1 }'
+run_bg "$case_dir/flow.json"
+begin "notifications: a flow that opened no shade closes none at its end"
+status_is 1; lacks adb/log "statusbar"
+verdict
+
 new_case shade-value
 flow_file "$case_dir/open.json" '{ "do": "openNotifications", "value": "Test reminder" }'
 expect "notifications: open takes no value" 1 "step 1 'openNotifications' does not take a \"value\"" check "$case_dir/open.json"
@@ -9159,7 +9194,15 @@ flow_file "$case_dir/flow.json" "$OPEN_N" "$CLOSE_N" "$CLOSE_N"
 run_ibg "$case_dir/flow.json"
 begin "notifications on iOS: down from the top opens, up from the bottom closes, a closed one gets no swipe"
 status_is 0; has out.txt "openNotifications: Notification Center is open"; has out.txt "closeNotifications: Notification Center is closed"
-has out.txt "closeNotifications: Notification Center is closed already"; count_is idb/log "ui swipe" 2
+has out.txt "closeNotifications: Notification Center is closed already"; count_is idb/log "ui swipe" 2; has idb/log "201 0 201 699"; has idb/log "201 865 201 174"
+verdict
+
+icenter_case ios-center-not-closed
+touch "$case_dir/idb/center" "$case_dir/idb/center-stuck"
+flow_file "$case_dir/flow.json" "$CLOSE_N"
+run_ibg "$case_dir/flow.json"
+begin "notifications on iOS: a swipe that closed nothing fails the step"
+status_is 1; has out.txt "closeNotifications: Notification Center did not close - in front: Notification Center"
 verdict
 
 icenter_case ios-center-stuck

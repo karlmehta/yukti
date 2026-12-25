@@ -1664,7 +1664,9 @@ through fakes.
 `openNotifications` opens the notification shade, `closeNotifications` closes it
 (#252). While it is open the screen a step reads is the shade, so the steps that
 look and tap work in it as they do in the app. A tap on a notification closes the
-shade and opens the app. Android: `cmd statusbar expand-notifications` and
+shade and opens the app. On Android a flow that opened the shade and stopped before
+`closeNotifications` has it closed at the end, after the screenshot of the failure;
+on iOS nothing closes it. Android: `cmd statusbar expand-notifications` and
 `collapse`, and the tree is read afterwards to see that the shade came or went.
 iOS: a swipe down from the top edge and up from the bottom one, and the root of
 the tree has to change its name. Neither half has been run on a device yet; the

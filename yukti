@@ -1658,14 +1658,27 @@ app_relaunch(){ local pid now
 # Like background, each asks the device what is on the screen afterwards. A shade
 # that is already the way the step wants it is left alone: a tap on a
 # notification closes it, so a close after that has nothing to do.
+#
+# What the tree says is "a window of SystemUI is in front": the lock screen and
+# the dialogs of the system are that too.
+#
+# A flow that failed between the two would leave the shade over the app for every
+# flow after it. So an opened one is marked, and the end of the flow closes it
+# (shade_put_away), after the results: the screenshot of a failed step shows the
+# shade as it was. Android only: on iOS what a flow leaves is not measured.
+SHADE_OPENED=""
+shade_put_away(){ [ -n "$SHADE_OPENED" ] || return 0
+  SHADE_OPENED=""; bounded 5 adb shell cmd statusbar collapse </dev/null >/dev/null 2>&1 \
+    || warn "the notification shade this flow opened could not be closed - the next flow may find it over the app"; }
 # shade_open - is the shade the screen now? 0 yes, 1 no; a screen that could not
 # be read stops the step with the reason aui gave.
 shade_open(){ local tree
   tree="$(HELD_TREE="" aui)" || exit 1
   case "$tree" in *'package="com.android.systemui"'*) return 0;; esac
   return 1; }
-# shade_wait <0|1> <seconds> - ask every half second until shade_open answers $1.
-shade_wait(){ local want="$1" n=$(( $2 * 2 )) st
+# shade_wait <0|1> - ask until shade_open answers $1: ten reads, half a second
+# between them. A count of reads and not a time: a dump of the screen takes 2.4 s.
+shade_wait(){ local want="$1" n=10 st
   while :; do st=0; shade_open || st=$?
     [ "$st" -ne "$want" ] || return 0
     n=$((n - 1)); [ "$n" -gt 0 ] || return 1
@@ -1681,8 +1694,9 @@ ios_front_moved(){ local was="$1" n=10 st
 notifications_open(){ local was
   if is_android; then apaths
     if shade_open; then ok "openNotifications: the shade is open already"; return; fi
-    timed key adb adb shell cmd statusbar expand-notifications </dev/null >/dev/null 2>&1 || die "openNotifications: the device refused to open the notification shade"
-    shade_wait 0 5 || die "openNotifications: the notification shade is not on the screen 5 s after it was opened"
+    SHADE_OPENED=1
+    adb shell cmd statusbar expand-notifications </dev/null >/dev/null 2>&1 || die "openNotifications: the device refused to open the notification shade"
+    shade_wait 0 || die "openNotifications: the notification shade is not on the screen, read ten times after it was opened"
     ok "openNotifications: the notification shade is open"; return; fi
   bg_app openNotifications
   app_front || [ $? = 1 ] || die "openNotifications: could not read what is in front"
@@ -1693,8 +1707,9 @@ notifications_open(){ local was
 notifications_close(){ local was st=0
   if is_android; then apaths
     if ! shade_open; then ok "closeNotifications: the shade is closed already"; return; fi
-    timed key adb adb shell cmd statusbar collapse </dev/null >/dev/null 2>&1 || die "closeNotifications: the device refused to close the notification shade"
-    shade_wait 1 5 || die "closeNotifications: the notification shade is still on the screen 5 s after it was closed"
+    adb shell cmd statusbar collapse </dev/null >/dev/null 2>&1 || die "closeNotifications: the device refused to close the notification shade"
+    shade_wait 1 || die "closeNotifications: the notification shade is still on the screen, read ten times after it was closed"
+    SHADE_OPENED=""
     ok "closeNotifications: the notification shade is closed"; return; fi
   bg_app closeNotifications
   # With the app in front a swipe up from the bottom edge would leave the app.
@@ -7596,7 +7611,7 @@ flow(){
     # say a flow passed on a machine that never had a device.
     # The teardown goes first: it runs whatever the outcome, and what it says
     # belongs in the results. Only the stop of a recording comes before it.
-    trap 'FLOW_ST=$?; vid_stop || true; flow_teardown || true; flow_results $FLOW_ST; read_summary || true; run_dir_cleanup; rm -f "$FLOW_BOUND" "$FLOW_BOUND.err" "$FLOW_BOUND.stand"' EXIT
+    trap 'FLOW_ST=$?; vid_stop || true; flow_teardown || true; flow_results $FLOW_ST; shade_put_away || true; read_summary || true; run_dir_cleanup; rm -f "$FLOW_BOUND" "$FLOW_BOUND.err" "$FLOW_BOUND.stand"' EXIT
     # A flow stopped from outside (#250) - a time limit, Ctrl+C, a cancelled CI
     # job - reached the EXIT trap with $? = 0 and was written down as passed,
     # with no step and no screenshot. The signal is turned into the exit status
@@ -8908,6 +8923,7 @@ ${_yk_B}yukti v$YUKTI_VERSION${_yk_R} — YUKTI — smart mobile-app QA automati
               stops it and starts it again with its data kept. Each checks which app is in front afterwards
               openNotifications opens the notification shade (Notification Center on iOS), closeNotifications
               closes it; in between waitFor finds a notification by its text and tapText opens it
+              (not yet run on either platform)
               setPermission sets one permission of the app of \$YUKTI_VARIANT before it starts: "value" is
               notifications, camera, microphone, location, photos, contacts, calendar, motion, reminders,
               health, or an Android name with a dot; "state" is granted, denied or unset. A permission the

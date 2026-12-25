@@ -29,7 +29,10 @@
 #                  shade.xml; `cmd statusbar expand-notifications` puts it
 #                  there unless `shade-stuck` is there, `cmd statusbar collapse`
 #                  and a tap take it away (the tap unless `shade-stuck` is
-#                  there); `shade-refused`: both commands exit 1 (#252)
+#                  there); `shade-refused`: both commands exit 1; `shade-late`
+#                  holding n: the first n screens after the opening are still
+#                  the app's (#252). While it is open `dumpsys input` lists its
+#                  window over the whole screen, as measured on Android 15
 #   swipe-fails    present: `input swipe` exits 1 and removes nothing
 #   swiped.xml     the screen from the first `input swipe` on: a list it moved
 #   tap-delay      seconds every `input tap` takes, and swipe-delay every
@@ -128,7 +131,9 @@ if "uiautomator dump" in line:
     if has("running") or has("foreign"): sys.exit(0)
     if has("dump-delay"): time.sleep(float(read("dump-delay")))
     while n > 1 and not has("dump-%d.xml" % n): n -= 1
-    if has("shade"):
+    late = int(read("shade-late", "0") or 0)
+    if has("shade") and late: write("shade-late", str(late - 1))
+    elif has("shade"):
         sys.stdout.write(read("shade.xml")); sys.exit(0)
     # quoteattr quotes as uiautomator does on a device (measured on an API 34
     # emulator): "..." as a rule, '...' around a value that holds a ".
@@ -310,9 +315,10 @@ elif args == ["shell", "date", "+%s"]:
     print(int(time.time() + float(read("device-offset", "0") or 0)))
 elif args == ["shell", "dumpsys input | grep 'NotificationShade.*touchableRegion='"]:
     # As on a device: no line while the shade takes no touches (grep: status 1).
-    if not read("banner").strip(): sys.exit(1)
+    region = "[0,0][1080,2400]" if has("shade") else read("banner").strip()
+    if not region: sys.exit(1)
     print("      6: name=8ea02e5 NotificationShade, id=703, displayId=0, %s, frame=[0,0][1080,2400], touchableRegion=%s, ownerPid=839"
-          % (read("banner-config").strip() or "inputConfig=NOT_FOCUSABLE | TRUSTED_OVERLAY | WATCH_OUTSIDE_TOUCH", read("banner").strip()))
+          % (read("banner-config").strip() or "inputConfig=NOT_FOCUSABLE | TRUSTED_OVERLAY | WATCH_OUTSIDE_TOUCH", region))
 elif args[:4] == ["logcat", "-b", "crash", "-d"]:
     mode = read("crash")
     if mode.strip() == "hang": time.sleep(120)
