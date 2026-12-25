@@ -1669,8 +1669,12 @@ shade and opens the app. On Android a flow that opened the shade and stopped bef
 on iOS nothing closes it. Android: `cmd statusbar expand-notifications` and
 `collapse`, and the tree is read afterwards to see that the shade came or went.
 iOS: a swipe down from the top edge and up from the bottom one, and the root of
-the tree has to change its name. Neither half has been run on a device yet; the
-engine's tests drive both through fakes.
+the tree has to change its name. Measured on an Android 15 emulator over an app:
+open, close, close again, a tap on a text message's notification (its app came to
+the front), and a flow that failed with the shade open, which was closed at the
+end. Not measured: a tap on one line inside a collapsed group of notifications.
+The iOS half has not been run on a device yet; the engine's tests drive it through
+fakes.
 
 ### The state of the system: prepare and teardown
 

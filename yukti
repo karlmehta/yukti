@@ -8923,7 +8923,7 @@ ${_yk_B}yukti v$YUKTI_VERSION${_yk_R} — YUKTI — smart mobile-app QA automati
               stops it and starts it again with its data kept. Each checks which app is in front afterwards
               openNotifications opens the notification shade (Notification Center on iOS), closeNotifications
               closes it; in between waitFor finds a notification by its text and tapText opens it
-              (not yet run on either platform)
+              (measured on Android 15; iOS not yet run)
               setPermission sets one permission of the app of \$YUKTI_VARIANT before it starts: "value" is
               notifications, camera, microphone, location, photos, contacts, calendar, motion, reminders,
               health, or an Android name with a dot; "state" is granted, denied or unset. A permission the
