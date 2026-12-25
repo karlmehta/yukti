@@ -458,8 +458,8 @@ flow sets the same stop on any screen size. Either share left out stays at the
 centre, `100%` is the last pixel inside, and a point off the screen fails the
 step. On iOS the point is checked like the centre is: a thumb with an id of its
 own over it fails the step as covered, so tap the thumb by its id or the track
-away from it. On Android a point under a bar pinned over the element's list
-fails as covered too (#225, below).
+away from it. On Android a point under a bar pinned over the element's list, or
+outside that list (#264), fails as covered too (both below).
 
 ```json
 {"do":"tapId","value":"slider-track","at":{"x":"50%"}}
@@ -1029,6 +1029,26 @@ it, so a row of the page under it reads as on the screen. iOS is unchanged: its
 tree is flat and does not say what is drawn over what; there the hit test of
 the tap stops the tap. Checked against the fake adb and against saved trees of
 the app (1080x2400); not yet run on a device.
+
+An element outside its list (#264), Android. A row scrolled out of a list stays
+in the tree with a frame outside the list, from the far edge of the row to the
+edge it left by. When the list starts lower than
+the band (a bottom sheet with a head of its own) or ends higher, the centre of
+such a frame is in the band, and it used to pass as on the screen with 0 swipes:
+the tap went to what lies beside the list. Now, for a search up or down, the
+centre has to be inside the visible part of every list that holds the element.
+Outside it the search swipes that list - not the page under the sheet - the way
+that brings the element in, whatever the `"direction"` of the step, and the log
+says `the target is at y N, outside its list, which shows y A..B`. When the list
+ends (or the swipes run out) with the element still outside, the step fails:
+`outside the visible part of its list, and the swipes did not bring it in`. A
+tap or a swipe that starts on such an element fails as `covered by the edge of
+its list` (`optionalTapText` and dismiss leave it alone and go on). `assertId`
+and the waits are unchanged (#266): they still take such an element as on the
+screen. A strip that scrolls sideways is not judged across the screen. iOS is
+unchanged: whether a row scrolled out of a list answers this way there has not
+been measured. Checked against the fake adb, a saved tree and one flow on an
+Android 15 emulator, where one swipe brought the row in.
 
 On Android an up or down swipe goes down the middle of the screen, from 70% of
 its height to 30% of it (the other way for `up`). It used to be a fixed 400 pixels

@@ -498,6 +498,10 @@ The misses to tell apart:
   above the bar` - the list ended (or the swipes ran out) with the element's
   centre under a footer or a raised tab drawn over the list, where the user does
   not see it; with or without `"edges":"clear"`.
+- on Android, `outside the visible part of its list, and the swipes did not bring
+  it in` - the element was scrolled past the top or the foot of its list, and the
+  list does not move any further. A tap on such an element fails as `covered by
+  the edge of its list`: put a `scrollToId` in front of it.
 
 `tapText` searches the same way, waits at the end of the list the same way
 (`"timeout"` on the step sets it), and carries the same reasons after

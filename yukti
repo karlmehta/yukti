@@ -2788,6 +2788,19 @@ print("covered",cover)
 # tree is flat (there the tap's hit test stops the tap). And it cannot see that
 # a bar lets touches through (a wide transparent layer at the foot of the
 # screen, drawn before a small button inside it): such a layer reads as a bar.
+# A row scrolled out of its list (#264) stays in the tree too, with a frame
+# outside the list: from the far edge of the row to the edge of the list it left
+# by, a few pixels or a few hundred high (a header [45,955][1035,963] and a
+# counter [42,704][1038,963] above a list that starts at y 963). Android clips
+# each edge of a frame to the parent by itself and does not intersect the two
+# (View.mapRectFromViewToWindowCoords). The band is a share of the screen and
+# takes such a row as on the screen when the list starts lower than the band; the
+# tap goes to what lies above the list. So the centre has to be inside the lists
+# that hold the element (pin_span), on y only: a strip that scrolls sideways is
+# not judged on x. On 1956 saved trees of failed flows 577 nodes with an id or a
+# text had their centre outside a list that holds them, 80 of them touchable:
+# 574 are such frames, 3 are parts of a drawing past the edge of the list. None
+# is an element the user sees.
 # No single quote in here: it is put in front of single-quoted Python below.
 PIN_PY='
 import re as _pre
@@ -2853,6 +2866,11 @@ def pin_cut(ix,t,top,bot,x):
     # The highest bar over column x of every list that holds t.
     tops=[k[1] for L in pin_lists(ix,t) for n,k,p in pin_bars(ix,L,top,bot,x)]
     return min(tops) if tops else None
+def pin_span(ix,t):
+    # What every list that holds t shows of itself, top and foot (#264), or
+    # None. A list with no height says nothing and is passed over.
+    bs=[b for b in (pin_box(L) for L in pin_lists(ix,t)) if b and b[3]>b[1]]
+    return (max(b[1] for b in bs),min(b[3] for b in bs)) if bs else None
 def pin_match(n,q,mode):
     # The rule of afind: an id is the resource-id segment (the whole id when
     # the query names the package); a label (dismiss, #230) is the whole text or
@@ -2900,6 +2918,10 @@ mid=[(t,b) for t,b in ts if ((b[0]+b[2])//2,(b[1]+b[3])//2)==(x,y)]
 cover=None
 for t,tb in (mid or ts):
     hit=None
+    sp=None if see else pin_span(ix,t)
+    if sp and not sp[0]<=y<sp[1]:
+        if cover is None: cover="the edge of its list, which "+("starts at y %d" % sp[0] if y<sp[0] else "ends at y %d" % sp[1])
+        continue
     for L in pin_lists(ix,t):
         for n,k,parts in pin_bars(ix,L,top,bot,x):
             if not at(k): continue
@@ -3105,8 +3127,9 @@ tap_text(){ local xy st=0 grow="${2:-$SCROLL_GROW_WAIT}" in="${3:-}" idx="${4:-}
     [ -n "$xy" ] || die "no element matching '$1' on the screen"
     tap_checked "$1" text $xy "" "$idx"; return; fi
   xy="$(scroll_to "$1" down "" tapText "$grow")" || st=$?
-  # 12: under a bar pinned over its list (#225) - the tap below says covered.
-  case "$st" in 0|12) ;; 5) die "no element matching '$1'";; 6|7|8) die "no element matching '$1' - $(scroll_miss "$st" "'$1'" down "$grow")";; *) lookup_die "$st";; esac
+  # 12: under a bar pinned over its list (#225), 13: outside its list (#264) -
+  # the tap below says covered.
+  case "$st" in 0|12|13) ;; 5) die "no element matching '$1'";; 6|7|8) die "no element matching '$1' - $(scroll_miss "$st" "'$1'" down "$grow")";; *) lookup_die "$st";; esac
   [ -n "$xy" ] || die "no element matching '$1'"; tap_checked "$1" text $xy; }  # auto-scrolls off-screen elements into view
 # The exception these two verbs enjoy is about an ABSENT label, and nothing else.
 # A device that refuses the tap is not an absent label: the status of `tap` is
@@ -5659,6 +5682,8 @@ print(rid,fp,lp,*main,dur,*ctl,dur*2,",".join(seam) or "-",over,a1,a2,c1,c2,at o
 #  12 + coordinates - on Android, its centre is under a bar pinned over its
 #                     list (#225) and the list ended or the swipes ran out:
 #                     the user does not see it; the position is live
+#  13 + coordinates - on Android, its centre is outside the list that holds it
+#                     (#264) and the list ended or the swipes ran out; live
 #
 # The end of a list is read from the list, not from the screen. Two reads of the
 # whole screen that come out the same do not say the list ended: a swipe that
@@ -5702,7 +5727,9 @@ print(rid,fp,lp,*main,dur,*ctl,dur*2,",".join(seam) or "-",over,a1,a2,c1,c2,at o
 # whose centre is under the bar is not on the screen for the user, and the
 # search swipes once more to bring it above the bar. Android only: the iOS tree
 # is flat and says nothing of what is drawn over what. No list on the screen,
-# no bar - nothing is parsed.
+# no bar - nothing is parsed. Two more numbers follow: the top and the foot of
+# what the lists that hold the element show, when its centre is outside them
+# (#264, pin_span). "-" stands for each answer there is not.
 band_cut(){ is_android || return 0
   case "$HELD_TREE" in *'scrollable="true"'*) ;; *) return 0;; esac
   printf '%s' "$HELD_TREE" | "$PY" -c "$PIN_PY"'
@@ -5712,19 +5739,29 @@ q=" ".join(sys.argv[1].split()).lower(); mode=sys.argv[2]; x,y,H=int(sys.argv[3]
 top,bot=H*int(sys.argv[6])//int(sys.argv[8]),H*int(sys.argv[7])//int(sys.argv[8])
 try: root=ET.fromstring(sys.stdin.read().strip())
 except ET.ParseError: sys.exit(0)
-ix=pin_index(root); cuts=[]
+ix=pin_index(root); cuts=[]; spans=[]
 for t in ix[0]:
     b=pin_box(t)
     if not b or ((b[0]+b[2])//2,(b[1]+b[3])//2)!=(x,y) or not pin_match(t,q,mode): continue
-    c=pin_cut(ix,t,top,bot,x)
+    c=pin_cut(ix,t,top,bot,x); sp=pin_span(ix,t)
     if c is not None: cuts.append(c)
-if cuts: print(min(cuts))
+    # Several nodes answer: one that is seen, or is in no list, is enough.
+    spans.append(sp if sp and not sp[0]<=y<sp[1] else None)
+sp=spans[0] if spans and all(spans) else None
+print(min(cuts) if cuts else "-",*(sp or ("-","-")))
 ' "$1" "$2" "$3" "$4" "$5" "$BAND_TOP" "$BAND_BOTTOM" "$BASIS_H" 2>/dev/null || true; }
 scroll_to(){ local t0 st=0; t0="$(now)"; SCROLL_N=0; SWIPED_BY=adb; SWIPE_FAR=""; SWIPE_H=""; SWIPE_TAIL_AT=""
   scroll_search "$@" || st=$?
   printf '  · search %s swipes %d ms\n' "$SCROLL_N" $(( ($(us_of "$(now)") - $(us_of "$t0")) / 1000 )) >&2
   return "$st"; }
-scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrollToText}" grow="${5:-$SCROLL_GROW_WAIT}" mode="${6:-text}" xy c lo hi blo bhi m w h seen="" nudge st probe prev="" ctl=0 ended="" flat="" kb="" end0="" far t1 tn waited=0 tw="" budget exp="" lost="" backed="" nofar="" bdir dmode="" dprev="" dlen=0 dlast="" k100=100 full r e aim want dprobe dkeep dt dk above="" had="" lsw="" sat="" gone="" backs=0 lnudge="" gc gm slen=0 flen="" alen="" blen="" aw bxy="" jr fsg=1 jb phi pc pinned="" ebox="" ecov="" vis="" e1 e2 ov=""
+# band_ends <query> <id|text> <x> <y> <screen height> - band_cut's answer in the
+# search's own variables: pc, the top of a bar over the list, and lt and lf, the
+# top and the foot of the list when the element's centre is outside it. Each is
+# empty when there is none.
+band_ends(){ local a; a="$(band_cut "$@")"; pc=""; lt=""; lf=""
+  [ -n "$a" ] || return 0
+  set -- $a; [ "$1" = - ] || pc="$1"; [ "$2" = - ] || { lt="$2"; lf="$3"; }; }
+scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrollToText}" grow="${5:-$SCROLL_GROW_WAIT}" mode="${6:-text}" xy c lo hi blo bhi m w h seen="" nudge st probe prev="" ctl=0 ended="" flat="" kb="" end0="" far t1 tn waited=0 tw="" budget exp="" lost="" backed="" nofar="" bdir dmode="" dprev="" dlen=0 dlast="" k100=100 full r e aim want dprobe dkeep dt dk above="" had="" lsw="" sat="" gone="" backs=0 lnudge="" gc gm slen=0 flen="" alen="" blen="" aw bxy="" jr fsg=1 jb phi pc pinned="" ebox="" ecov="" vis="" e1 e2 ov="" lt="" lf="" plo off="" nxy=""
   case "$dir" in up|down|left|right) ;; *) die "$verb: '$dir' is not a direction - use up, down, left or right";; esac
   case "$dir" in down) bdir=up;; up) bdir=down;; left) bdir=right;; right) bdir=left;; esac
   set -- $(screen_wh); w="${1:-$BASIS_W}"; h="${2:-$BASIS_H}"; SWIPE_H="$h"
@@ -5748,7 +5785,7 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
     HELD_TREE=""; HELD_TREE="$(ui)" || exit 1
     st=0; xy="$(find_el "$lbl" "$mode")" || st=$?; [ "$st" -eq 0 ] || { HELD_TREE=""; lookup_die "$st"; }
     [ -n "$xy" ] || [ -z "$had" ] || [ -z "$lsw" ] || lost_note "$had" "$lsw" "$dir" "$w" "$h" "${flen:-}" "${lnudge:-$dir}"
-    ebox=""; ecov=""; vis=""
+    ebox=""; ecov=""; vis=""; nxy="$xy"
     # On the screen before the swipe and after it (#229): how far the element
     # travelled on the axis of the swipe, the way the finger went, against the
     # finger of that swipe, says whether the slow tail held - a list does not
@@ -5817,12 +5854,20 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
       # twice it asked for a fifth of the band of free list above every bar, a
       # raised tab that sticks 61 px into the list included, and a row in full
       # view at the end of a list failed as not clear.
-      phi="$hi"; pc=""
-      case "$dir" in up|down) pc="$(band_cut "$lbl" "$mode" $xy "$h")"
+      phi="$hi"; pc=""; lt=""; lf=""; plo="$lo"
+      case "$dir" in up|down) band_ends "$lbl" "$mode" $xy "$h"
         if [ -n "$pc" ] && [ "$pc" -lt "$bhi" ]; then phi=$(( pc < hi ? pc : hi ))
-          [ -n "$pinned" ] || printf '  · a bar is pinned over the list from y %s - the band ends there\n' "$pc" >&2; pinned=1; fi;;
+          [ -n "$pinned" ] || printf '  · a bar is pinned over the list from y %s - the band ends there\n' "$pc" >&2; pinned=1; fi
+        # Out of its own list (#264): not on the screen for the user, however
+        # far inside the band - the swipe goes the way that brings it in.
+        if [ -n "$lt" ]; then
+          # The list to swipe is asked for by a point (list_probe): the edge of
+          # its own list, not the element's centre, which another list can hold -
+          # the page under a sheet, whose strip there is the head of the sheet.
+          if [ "$c" -lt "$lt" ]; then plo="$lt"; nxy="${xy%% *} $lt"; else plo="$blo"; phi="$blo"; nxy="${xy%% *} $(( lf - 1 ))"; fi
+          [ -n "$off" ] || printf '  · the target is at y %s, outside its list, which shows y %s..%s - not on the screen yet\n' "$c" "$lt" "$lf" >&2; off=1; fi;;
       esac
-      if [ "$c" -lt "$phi" ] && [ "$c" -gt "$lo" ]; then HELD_TREE=""; printf '%s' "$xy"; return 0; fi
+      if [ "$c" -lt "$phi" ] && [ "$c" -gt "$plo" ]; then HELD_TREE=""; printf '%s' "$xy"; return 0; fi
       # Not clear: the frame of the element, from the same held tree, for the
       # end of the list below (#139), and on Android what the tree draws over
       # that frame (OVER_PY). Only a step that asks to be clear pays for them,
@@ -5836,7 +5881,7 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
       # Too near one end: reveal what lies on that side, which moves the element
       # towards the other. `up` and `left` reveal what is above and to the left,
       # so the element travels down and right.
-      if [ "$c" -le "$lo" ]; then case "$dir" in up|down) nudge=up;; *) nudge=left;; esac
+      if [ "$c" -le "$plo" ]; then case "$dir" in up|down) nudge=up;; *) nudge=left;; esac
       else case "$dir" in up|down) nudge=down;; *) nudge=right;; esac; fi
     fi
     # A swipe is next. The keyboard is asked once per step, here and not before
@@ -5864,12 +5909,12 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
     # After a loss (#196 step 3): the way back as long as the swipe that lost
     # the element, the approach to the band half of it.
     aw=""; if [ -n "$gone" ]; then aw="$blen"; elif [ -n "$xy" ]; then aw="$alen"; fi
-    st=0; probe="$(list_probe "$nudge" "$xy" "$w" "$h" "$far" "${lost:-$exp}" "$aw")" || st=$?
+    st=0; probe="$(list_probe "$nudge" "$nxy" "$w" "$h" "$far" "${lost:-$exp}" "$aw")" || st=$?
     if [ "$st" -eq 0 ] && [ -n "$probe" ]; then
       set -- $probe
       if [ -n "$lost" ] && [ "${15}" = 0 ]; then
         lost=""; exp=""; prev=""; ctl=0; end0=""; nudge="$dir"
-        probe="$(list_probe "$nudge" "$xy" "$w" "$h" "" "")" || st=$?
+        probe="$(list_probe "$nudge" "$nxy" "$w" "$h" "" "")" || st=$?
       # An element on the screen is not searched for: where to swipe is decided
       # by where it is, whatever the list did to bring it there.
       # Not on a way back either, the one for a lost seam or for a lost element
@@ -5879,7 +5924,7 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
           printf '  · swipe went past the gesture - going back%s\n' "${dlast:+ (distance)}" >&2
           swipe_tail_tune "past the gesture"
           dmode=off; backed=1; nofar=1; far=""; lost="$exp"; exp=""; prev=""; ctl=0; end0=""; nudge="$bdir"
-          probe="$(list_probe "$nudge" "$xy" "$w" "$h" "" "")" || st=$?
+          probe="$(list_probe "$nudge" "$nxy" "$w" "$h" "" "")" || st=$?
         else
           # Once per step: the swipes are short now, and a second turn back
           # could only swing between the two.
@@ -5941,7 +5986,7 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
         fi
         aim=$(( ( (${16} > lo ? ${16} : lo) + (${17} < hi ? ${17} : hi) ) / 2 ))
         if [ -n "$above" ]; then dmode=off
-          probe="$(list_probe "$nudge" "$xy" "$w" "$h" "" "")" || st=$?
+          probe="$(list_probe "$nudge" "$nxy" "$w" "$h" "" "")" || st=$?
         elif [ -z "$dk" ] || [ "$aim" -le "$(( ${16} > lo ? ${16} : lo ))" ]; then dmode=off
         elif [ "$1" = none ] && [ "$dk" = "$dmode" ] && [ -n "$dprev" ] && [ "$(( dt - dprev ))" -le 8 ] && [ "$(( dprev - dt ))" -le 8 ]; then dmode=off
         else
@@ -5957,7 +6002,7 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
           # Shorter than this is no swipe - the finger would not even be taken
           # for a drag - and the element is nearly there: the usual line.
           if [ "$want" -ge 60 ]; then
-            st=0; dprobe="$(list_probe "$nudge" "$xy" "$w" "$h" "$far" "${lost:-$exp}" "$want")" || st=$?
+            st=0; dprobe="$(list_probe "$nudge" "$nxy" "$w" "$h" "$far" "${lost:-$exp}" "$want")" || st=$?
             if [ "$st" -eq 0 ] && [ -n "$dprobe" ]; then
               probe="$dprobe"; set -- $probe; dlen=$(( $5 - $7 )); dprev="$dt"; dlast=1
             fi
@@ -6023,7 +6068,7 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
     # user does not see it, with or without "clear" - status 12, not a pass.
     if [ -n "$xy" ]; then printf '%s' "$xy"
       case "$dir" in up|down) [ -n "$pc" ] && [ "$pc" -lt "$bhi" ] && [ "${xy##* }" -ge "$pc" ] && return 12;; esac
-      [ "$clear" = clear ] || return 0
+      [ "$clear" = clear ] || { [ -z "$lt" ] || return 13; return 0; }
       # Clear, and the list has ended with the element outside the clear band
       # (#139). The band is a share of the screen; the list ends where it ends,
       # and its last row cannot move further. So at the end the question is
@@ -6096,14 +6141,15 @@ scroll_search(){ local lbl="$1" dir="${2:-down}" clear="${3:-}" verb="${4:-scrol
   HELD_TREE=""; HELD_TREE="$(ui)" || exit 1
   st=0; xy="$(find_el "$lbl" "$mode")" || st=$?; [ "$st" -eq 0 ] || { HELD_TREE=""; lookup_die "$st"; }
   [ -n "$xy" ] || [ -z "$had" ] || [ -z "$lsw" ] || lost_note "$had" "$lsw" "$dir" "$w" "$h" "${flen:-}" "${lnudge:-$dir}"
-  phi="$hi"; pc=""
-  case "$dir" in up|down) [ -z "$xy" ] || { pc="$(band_cut "$lbl" "$mode" $xy "$h")"; [ -z "$pc" ] || [ "$pc" -ge "$bhi" ] || phi=$(( pc < hi ? pc : hi )); };; esac
+  phi="$hi"; pc=""; lt=""; lf=""
+  case "$dir" in up|down) [ -z "$xy" ] || { band_ends "$lbl" "$mode" $xy "$h"; [ -z "$pc" ] || [ "$pc" -ge "$bhi" ] || phi=$(( pc < hi ? pc : hi )); };; esac
   HELD_TREE=""
   if [ -n "$xy" ]; then
     printf '%s' "$xy"
     case "$dir" in up|down) c="${xy##* }";; *) c="${xy%% *}";; esac
-    [ "$c" -lt "$phi" ] && [ "$c" -gt "$lo" ] && return 0
+    [ -z "$lt" ] && [ "$c" -lt "$phi" ] && [ "$c" -gt "$lo" ] && return 0
     case "$dir" in up|down) [ -n "$pc" ] && [ "$pc" -lt "$bhi" ] && [ "$c" -ge "$pc" ] && return 12;; esac
+    [ -z "$lt" ] || return 13
     [ "$clear" = clear ] && return 4
     return 0
   fi
@@ -6430,7 +6476,7 @@ scroll_to_step(){ local lbl="${1:-}" dir="${2:-down}" clear="${3:-}" grow="${4:-
   # The same knob as waitFor: how long to wait, here at the end of the list.
   case "$grow" in ''|*[!0-9]*|0) die "$verb: timeout must be a whole number of seconds greater than zero, got '$grow'";; esac
   xy="$(scroll_to "$lbl" "$dir" "$clear" "$verb" "$grow" "$mode")" || st=$?
-  # Neither 4, 5, 9 nor 12 says the direction: once the element is on the screen the
+  # Neither 4, 5, 9, 12 nor 13 says the direction: once the element is on the screen the
   # swipes follow its position, not the direction the search came from.
   case "$st" in
     0) ;;
@@ -6442,6 +6488,7 @@ scroll_to_step(){ local lbl="${1:-}" dir="${2:-down}" clear="${3:-}" grow="${4:-
     9) r=""; case "$xy" in *';'*) r="; ${xy#*;}"; xy="${xy%%;*}";; esac
        die "$verb: $what is at the end of the list and cannot be moved clear of the band edge - it is at $xy$r";;
     12) die "$verb: $what is at $xy, under a bar pinned over its list, and the swipes did not bring it above the bar - the user does not see it there";;
+    13) die "$verb: $what is at $xy, outside the visible part of its list, and the swipes did not bring it in - the user does not see it there";;
     *) lookup_die "$st";;
   esac
   # Not reached today - every miss above has its own status - and kept so that a
