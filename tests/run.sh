@@ -9102,7 +9102,7 @@ shade_case shade-open-close
 flow_file "$case_dir/flow.json" "$OPEN_N" "$CLOSE_N" '{ "do": "assertId", "value": "go" }'
 run_bg "$case_dir/flow.json"
 begin "notifications: opened and closed, the screen of the app is back"
-status_is 0; has adb/log "shell cmd statusbar collapse"; has out.txt "closeNotifications: the notification shade is closed"
+status_is 0; has adb/log "shell cmd statusbar collapse"; has out.txt "closeNotifications: the notification shade is closed"; count_is adb/log "statusbar collapse" 1
 verdict
 
 shade_case shade-missing
@@ -9117,7 +9117,7 @@ touch "$case_dir/adb/shade-stuck"
 flow_file "$case_dir/flow.json" "$OPEN_N"
 run_bg "$case_dir/flow.json"
 begin "notifications: a shade that did not open fails the step"
-status_is 1; has out.txt "openNotifications: the notification shade is not on the screen, read ten times after it was opened"
+status_is 1; has out.txt "openNotifications: the notification shade is not on the screen, read ten times after it was opened"; count_is adb/log "statusbar collapse" 1
 verdict
 
 shade_case shade-not-closed
