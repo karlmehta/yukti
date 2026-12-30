@@ -6494,7 +6494,9 @@ scroll_to_step(){ local lbl="${1:-}" dir="${2:-down}" clear="${3:-}" grow="${4:-
   # Not reached today - every miss above has its own status - and kept so that a
   # new path through scroll_to cannot pass this step with nothing to show.
   [ -n "$xy" ] || die "$verb: $what not on screen"
-  printf '%s\n' "$xy"; }
+  # Left in a variable, not printed: a flow has no use for the point, and a step
+  # sent to /dev/null took the lines of the EXIT trap with it when it died (#218).
+  SCROLL_AT="$xy"; }
 
 # ── per-flow results ─────────────────────────────────────────────────────────
 # A run left console text and screenshots and nothing a tool could read: which
@@ -7357,6 +7359,11 @@ flow_prepare(){ local out st=0
 # here may stop the trap before the results are written.
 flow_teardown(){ local out st=0 l
   [ "${FLOW_TEARS:-0}" -gt 0 ] || return 0
+  # A flow refused before it prepared anything or ran a step (#260) left nothing
+  # to put back, and a teardown writes to the server: a typo in the file is not
+  # a reason to delete an account the flow never touched.
+  if [ "${FLOW_ST:-0}" != 0 ] && [ -z "${FLOW_BEGAN:-}" ]; then
+    skipped "teardown skipped: the flow did not start" || true; return 0; fi
   fixture_tz || true
   out="$(fixture_py teardown 2> "$FLOW_BOUND.err")" || st=$?
   fixture_said "$out" || true
@@ -7646,7 +7653,7 @@ flow(){
   [ -n "$args" ] || die "usage: yukti flow [--check] <file.json>"
   local f="$args" st; [ -f "$f" ] || die "no flow file '$f'"; paths; vid_flag
   FLOW_FILE="$f"; FLOW_IDX=0; FLOW_ART=""
-  FLOW_BOUND="$(mktemp)"; FLOW_BLOCKED=""; FLOW_TEARS=0; FLOW_TZ_READ=""; FLOW_PLAT_KIND=""
+  FLOW_BOUND="$(mktemp)"; FLOW_BLOCKED=""; FLOW_TEARS=0; FLOW_BEGAN=""; FLOW_TZ_READ=""; FLOW_PLAT_KIND=""
   if [ "$chk" = 1 ]; then
     say "checking flow: $f"
     trap 'rm -f "$FLOW_BOUND" "$FLOW_BOUND.err" "$FLOW_BOUND.stand"' EXIT
@@ -7676,7 +7683,7 @@ flow(){
   if [ "$chk" = 0 ] && [ "${fx%% *}" != 0 ]; then
     ck="$(env -u YUKTI_STEP_ERR -u YUKTI_LAST_TREE "$0" flow --check "$f" 2>&1 >/dev/null)" \
       || die "$(printf '%s\n' "$ck" | sed $'s/\033\\[[0-9;]*m//g; s/^✗ //' | tail -1)"
-    flow_prepare
+    FLOW_BEGAN=1; flow_prepare
   fi
   # The steps are built before the first one runs, and a flow file the builder
   # refuses never starts. It used to be generated straight into the loop, where
@@ -8735,6 +8742,7 @@ PY
       # Everything above this line is answerable without a device. Everything
       # below it touches one.
       if [ "$chk" = 1 ]; then continue; fi
+      FLOW_BEGAN=1
       # A step with a title says so before it runs: the lines the step prints
       # itself name what it touched, the title names what it was for.
       [ -z "$ttl" ] || say "step $FLOW_IDX '$do_' \"$ttl\""
@@ -8772,8 +8780,8 @@ PY
         optionalTapText) tap_text_optional "$val" "$idx";;
         scroll)      scroll_step "${val:-down}";;
         swipe)       swipe_step "$x" "$y" "${to% *}" "${to#* }";;
-        scrollToText) scroll_to_step "$val" "${dir:-down}" "$edg" "$tmo" >/dev/null;;
-        scrollToId)   scroll_to_step "$val" "${dir:-down}" "$edg" "$tmo" id >/dev/null;;
+        scrollToText) scroll_to_step "$val" "${dir:-down}" "$edg" "$tmo";;
+        scrollToId)   scroll_to_step "$val" "${dir:-down}" "$edg" "$tmo" id;;
         dismiss)     dismiss;;
         clearText)   clear_field $(flow_xy "$x" "$y");;
         clearTextId) say "clear id '$val'${idx:+ index $idx}"; clear_id "$val" "$idx";;
@@ -9135,8 +9143,8 @@ case "$cmd" in
   "tap-text"|tapText) tap_text "${@:1:2}";;
   scroll) scroll_step "$@";;
   swipe) swipe_args "$@";;
-  "scroll-to"|scrollToText) scroll_to_step "${1:-}" "${2:-down}" "${3:-}" "${4:-$SCROLL_GROW_WAIT}";;
-  "scroll-to-id"|scrollToId) scroll_to_step "${1:-}" "${2:-down}" "${3:-}" "${4:-$SCROLL_GROW_WAIT}" id;;
+  "scroll-to"|scrollToText) scroll_to_step "${1:-}" "${2:-down}" "${3:-}" "${4:-$SCROLL_GROW_WAIT}"; printf '%s\n' "$SCROLL_AT";;
+  "scroll-to-id"|scrollToId) scroll_to_step "${1:-}" "${2:-down}" "${3:-}" "${4:-$SCROLL_GROW_WAIT}" id; printf '%s\n' "$SCROLL_AT";;
   dismiss) dismiss;;
   type) type_str "$@";;
   clear) clear_args "$@";;

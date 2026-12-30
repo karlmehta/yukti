@@ -1744,7 +1744,11 @@ at the top level or on a variant (the variant's wins), the way `urlBase` is.
   today" made in the zone of a CI runner lands, around midnight, on another day
   than the one the app shows.
 - `"teardown"` runs whatever the outcome - after a pass, a failure or a blocked
-  flow - and every call of it runs even when one before it failed. A call that
+  flow - and every call of it runs even when one before it failed. Only a flow
+  refused, or stopped from outside, before it called `"prepare"` or ran a step
+  (a typo in its first step, a variable that is not set) makes no teardown call:
+  it changed nothing. The console says `teardown skipped: the flow did not
+  start`. A call that
   needs a value no fixture bound is not made. A teardown that failed is said on
   the console and kept in the results as `<system-err>` (beside the notes on the
   app's threads of a flow that passed, if any); it does not change the outcome.
