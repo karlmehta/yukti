@@ -3379,7 +3379,8 @@ helper_screen "$case_dir/adb/helper-3.xml" "$(hlist @101)"
 helper_screen "$case_dir/adb/helper-6.xml" "$(hlist @201)"
 flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "timeout": 1 }'
 run_helper flow "$case_dir/flow.json"
-begin "scroll: the way back that reaches the start turns forward at once"
+begin "scroll: the way back that reaches the start turns forward at once, and the miss keeps the end lines (#218)"
+has out.txt "results → "; has out.txt "screen reads: "
 status_is 1; has out.txt "reached the end of the list going down and it did not grow for 1s, 'Target' is not in it"
 count_is out.txt "went past the gesture" 1
 gesture_line 2 540 700 540 1500; gesture_line 3 540 700 540 1500; gesture_line 5 540 1500 540 700
@@ -4615,7 +4616,8 @@ helper_screen "$case_dir/adb/helper-full-1.xml" "$(hfull "$(hlist @1)" 'target:2
 helper_screen "$case_dir/adb/helper-2.xml" "$(idify "$(hlist @9 Target 1100)")"
 flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target" }'
 run_helper flow "$case_dir/flow.json"
-begin "scrollToId: a label below the fold that is the value is not swiped to by its distance"
+begin "scrollToId: a label below the fold that is the value is not swiped to by its distance, and the step prints no point"
+! grep -qxE '[0-9]+ [0-9]+' "$case_dir/out.txt" || no "the step printed the point it found"
 status_is 0; gestures_are 1; gesture_line 1 540 1900 540 300
 verdict; helper_done
 
@@ -4628,8 +4630,18 @@ helper_screen "$case_dir/adb/helper-2.xml" "$(hlist @9 target 1100)"
 helper_screen "$case_dir/adb/helper-full-2.xml" "$(hlist @9 target 1100)"
 flow_file "$case_dir/flow.json" '{ "do": "scrollToId", "value": "target", "timeout": 1 }'
 run_helper flow "$case_dir/flow.json"
-begin "scrollToId: a row whose label is the value is not the element - the usual miss at the end"
+begin "scrollToId: a row whose label is the value is not the element - the usual miss at the end, and the end lines are said (#218)"
+has out.txt "results → "; has out.txt "screen reads: "
 status_is 1; has out.txt "scrollToId: reached the end of the list going down and it did not grow for 1s, id 'target' is not in it"
+verdict; helper_done
+
+helper_case scroll-cli-point
+: > "$case_dir/adb/running"
+helper_screen "$case_dir/adb/helper-1.xml" "$(idify "$(hlist @9 Target 1100)")"
+helper_screen "$case_dir/adb/helper-full-1.xml" "$(idify "$(hlist @9 Target 1100)")"
+run_helper scroll-to-id target
+begin "scroll-to-id on the command line prints the point it found"
+status_is 0; grep -qxE '[0-9]+ [0-9]+' "$case_dir/out.txt" || no "no point in the output"
 verdict; helper_done
 
 # The one row on the screen carries the value as its label, under another id:
@@ -9558,6 +9570,81 @@ begin "teardown: one that failed is said and kept in the report, and the flow st
 status_is 0; has out.txt "teardown: teardown 1: fixture 'delete-account' answered 500"
 has res/flow.xml "<system-err>teardown: teardown 1: fixture 'delete-account' answered 500</system-err>"
 has res/flow.xml '<property name="outcome" value="passed"/>'
+verdict
+
+# A flow refused before its first step (#260): the teardown writes to the server,
+# and there is nothing of this flow to put back.
+fx_tears(){ printf '{ "name": "flow", %s"teardown": [ { "fixture": "delete-account" } ], "steps": [ %s ] }\n' "$1" "$2" > "$case_dir/flow.json"
+  screen "$case_dir/adb/dump-1.xml" "$(node TextView title Today)"; answer delete-account 200 '{}'; }
+fx_case fx-refused-typo
+fx_tears '' '{ "do": "asertText", "value": "Today" }'
+run_fx "$case_dir/flow.json" FX_TOKEN=synthetic-token
+fx_end
+begin "teardown: a typo in the first step of a flow without a preparation - nothing is asked of the server"
+status_is 1; has out.txt "unknown step 'asertText'"; has out.txt "teardown skipped: the flow did not start"
+file_absent fx/requests; has res/flow.xml '<property name="outcome" value="failed"/>'; lacks res/flow.xml "teardown"
+verdict
+
+# Reading a condition changes nothing on the device: it is not a step that ran.
+fx_case fx-refused-typo-when
+fx_tears '' '{ "do": "asertText", "value": "Today", "when": { "visible": "Today" } }'
+run_fx "$case_dir/flow.json" FX_TOKEN=synthetic-token
+fx_end
+begin "teardown: a typo in the first step under a condition that holds - nothing is asked of the server"
+status_is 1; has out.txt "unknown step 'asertText'"; has out.txt "teardown skipped: the flow did not start"; file_absent fx/requests
+verdict
+
+fx_case fx-refused-build
+fx_tears '' '{ "do": "assertText", "value": "${FX_NOT_SET}" }'
+run_fx "$case_dir/flow.json" FX_TOKEN=synthetic-token
+fx_end
+begin "teardown: a flow the builder refused - nothing is asked of the server"
+status_is 1; has out.txt "FX_NOT_SET"; has out.txt "teardown skipped: the flow did not start"; file_absent fx/requests
+verdict
+
+fx_case fx-refused-before-prepare
+fx_tears '"prepare": [ { "fixture": "fresh-account" } ], ' '{ "do": "asertText", "value": "Today" }'
+answer fresh-account 200 '{}'
+run_fx "$case_dir/flow.json" FX_TOKEN=synthetic-token
+fx_end
+begin "teardown: a typo that stops the flow before its preparation - neither of the two is called"
+status_is 1; has out.txt "unknown step 'asertText'"; has out.txt "teardown skipped: the flow did not start"; file_absent fx/requests
+verdict
+
+# The stand-in passes the check; the value the fixture bound holds the character
+# the records are separated with, and the builder refuses the flow after it.
+fx_case fx-refused-after-prepare
+fx_tears '"prepare": [ { "fixture": "fresh-account", "bind": { "FX_WORD": "word" } } ], ' '{ "do": "assertText", "value": "${FX_WORD}" }'
+answer fresh-account 200 '{"word": "a\u001fb"}'
+run_fx "$case_dir/flow.json" FX_TOKEN=synthetic-token
+fx_end
+begin "teardown: a flow refused after its preparation - the teardown runs, it cleans up after it"
+status_is 1; has out.txt "separates fields"; has out.txt "teardown 1: fixture 'delete-account'"; lacks out.txt "teardown skipped"
+[ "$(asked delete-account)" = 1 ] || no "delete-account asked $(asked delete-account) times, wanted 1"
+verdict
+
+fx_case fx-typo-second
+fx_tears '' '{ "do": "assertText", "value": "Today" }, { "do": "asertText", "value": "Today" }'
+run_fx "$case_dir/flow.json" FX_TOKEN=synthetic-token
+fx_end
+begin "teardown: a typo in the second step - the first one ran, so the teardown runs"
+status_is 1; has out.txt "unknown step 'asertText'"; [ "$(asked delete-account)" = 1 ] || no "delete-account asked $(asked delete-account) times, wanted 1"
+verdict
+
+fx_case fx-first-step-red
+fx_tears '' '{ "do": "assertText", "value": "Tomorrow" }'
+run_fx "$case_dir/flow.json" FX_TOKEN=synthetic-token
+fx_end
+begin "teardown: a first step that ran and failed - the teardown runs"
+status_is 1; [ "$(asked delete-account)" = 1 ] || no "delete-account asked $(asked delete-account) times, wanted 1"; lacks out.txt "teardown skipped"
+verdict
+
+fx_case fx-all-skipped
+fx_tears '' '{ "do": "assertText", "value": "Tomorrow", "when": { "visible": "Tomorrow" } }'
+run_fx "$case_dir/flow.json" FX_TOKEN=synthetic-token
+fx_end
+begin "teardown: a flow whose only step was skipped by its condition passed - the teardown runs"
+status_is 0; [ "$(asked delete-account)" = 1 ] || no "delete-account asked $(asked delete-account) times, wanted 1"
 verdict
 
 fx_case fx-step
