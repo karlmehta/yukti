@@ -9783,6 +9783,21 @@ begin "teardown: a first step that ran and failed - the teardown runs"
 status_is 1; [ "$(asked delete-account)" = 1 ] || no "delete-account asked $(asked delete-account) times, wanted 1"; lacks out.txt "teardown skipped"
 verdict
 
+# The list of steps and the teardown are both read on the way out (#137).
+fx_case fx-teardown-not-run
+fx_tears '' '{ "do": "wait", "value": "0" }, { "do": "waitForId", "value": "missing", "timeout": 1 }, { "do": "tapId", "value": "title" }, { "do": "wait", "value": "0" }'
+run_fx "$case_dir/flow.json" FX_TOKEN=synthetic-token
+fx_end
+begin "teardown: after a red step the steps it did not reach are listed, and the teardown is called once"
+status_is 1; [ "$(asked delete-account)" = 1 ] || no "the teardown was not called once"
+steps_are <<'EOF'
+passed 01 wait 0
+failure 02 waitForId missing
+skipped 03 tapId title | not run: step 2 failed
+skipped 04 wait 0 | not run: step 2 failed
+EOF
+verdict
+
 fx_case fx-all-skipped
 fx_tears '' '{ "do": "assertText", "value": "Tomorrow", "when": { "visible": "Tomorrow" } }'
 run_fx "$case_dir/flow.json" FX_TOKEN=synthetic-token

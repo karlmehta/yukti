@@ -1994,7 +1994,8 @@ testcase named as if it had run - number, block, title - with the message
 - `not run: step N failed` - step N is the red one, a step stopped by a time limit
   or Ctrl+C included;
 - `not run: the flow stopped before step N` - no step failed: a `when` could not
-  read the screen, and the red is on `00 flow`.
+  read the screen, or the flow was stopped between two steps, and the red is on
+  `00 flow`.
 
 A step under a `when` that was never asked is `not run` too, without the
 condition. `condition not met:` stays the message of a step a condition switched
