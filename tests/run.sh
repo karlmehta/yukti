@@ -9468,6 +9468,150 @@ run_ibg "$case_dir/flow.json"
 begin "background on iOS: a Home button that did not land fails the step"
 status_is 1; has out.txt "background: com.example is still in front 5 s after Home"
 verdict
+# ── the steps a failed flow did not reach (#137) ────────────────────────────
+# steps_are - res/flow.xml holds exactly the testcases on stdin, in that order,
+# one a line: <passed|failure|error|skipped> <name>[ | <skipped message>]. The
+# counts of the suite have to agree with them.
+steps_are(){ local d
+  d="$(python3 - "$case_dir/res/flow.xml" 3<&0 <<'PY'
+import os, sys, xml.etree.ElementTree as ET
+want = os.fdopen(3, encoding="utf-8").read().rstrip("\n").split("\n")
+suite = ET.parse(sys.argv[1]).getroot().find("testsuite")
+got, n = [], {"passed": 0, "failure": 0, "error": 0, "skipped": 0}
+for c in suite.findall("testcase"):
+    kind = c[0].tag if len(c) else "passed"
+    n[kind] += 1
+    got.append(kind + " " + c.get("name") + (" | " + c[0].get("message") if kind == "skipped" else ""))
+if got != want: print("the testcases are:\n       " + "\n       ".join(got))
+said = [int(suite.get(k)) for k in ("tests", "failures", "errors", "skipped")]
+real = [len(got), n["failure"], n["error"], n["skipped"]]
+if said != real: print("the suite counts %s, the testcases are %s" % (said, real))
+PY
+)" || d="${d:-res/flow.xml was not read}"
+  [ -z "$d" ] || no "$d"; }
+
+FIVE='{ "do": "wait", "value": "0" }|{ "do": "waitForId", "value": "missing", "timeout": 1 }|{ "do": "tapId", "value": "save" }|{ "do": "wait", "value": "0", "title": "let it settle" }|{ "do": "assertText", "value": "Saved" }'
+five_flow(){ local a b c d e; IFS='|' read -r a b c d e <<< "$FIVE"; flow_file "$case_dir/flow.json" "$a" "$b" "$c" "$d" "$e"; }
+five_are(){ steps_are <<'EOF'
+passed 01 wait 0
+failure 02 waitForId missing
+skipped 03 tapId save | not run: step 2 failed
+skipped 04 let it settle: 0 | not run: step 2 failed
+skipped 05 assertText Saved | not run: step 2 failed
+EOF
+}
+dev_case not-run-five
+screen "$case_dir/adb/dump-1.xml" "$(node TextView title Today)"
+five_flow; run_flow "$case_dir/flow.json"
+begin "not run: five steps, the second fails - the three after it are in the report as not run"
+status_is 1; fake_used; red_is failure StepFailed 1 0; five_are
+has res/flow.xml '<property name="outcome" value="failed"/>'; lacks res/flow.xml 'name="reason"'
+verdict
+
+ios_case not-run-five-ios
+tree "$case_dir/idb/desc-1.json" "$(itext name 100 '"Ada"')"
+five_flow; run_ios "$case_dir/flow.json"
+begin "not run on iOS: the same five testcases"
+status_is 1; red_is failure StepFailed 1 0; five_are
+verdict
+
+# The names are the ones the steps would have had if they ran: the block, the
+# title, the length of a typed value and never the value, the ids of a list, the
+# state of a permission, a caption of two lines on one. A step switched off
+# before the failure keeps its condition; one whose condition was never asked
+# has none, though it would not have held.
+dev_case not-run-names
+screen "$case_dir/adb/dump-1.xml" "$(node TextView title Today)"
+flow_file "$case_dir/block.json" '{ "do": "wait", "value": "0", "when": { "platform": "ios" } }' \
+  '{ "do": "waitForId", "value": "missing", "timeout": 1 }' '{ "do": "type", "value": "${NR_SECRET}", "title": "enter the code" }'
+flow_file "$case_dir/tail.json" '{ "do": "waitForId", "value": ["first", "second"] }' \
+  '{ "do": "tapText", "value": "OK", "when": { "visible": "OK" } }'
+flow_file "$case_dir/flow.json" '{ "do": "include", "value": "block.json" }' \
+  '{ "do": "include", "value": "tail.json", "when": { "platform": "ios" } }' \
+  '{ "do": "setPermission", "value": "camera", "state": "denied" }' '{ "do": "assertText", "value": "two\nlines" }'
+run_flow "$case_dir/flow.json" NR_SECRET=synthetic-code
+begin "not run: a failure inside a block - the rest of the block and of the flow, named as steps that ran are"
+status_is 1; fake_used; lacks res/flow.xml "synthetic-code"
+steps_are <<'EOF'
+skipped 01 [block.json] wait 0 | condition not met: platform 'ios' (this run: android)
+failure 02 [block.json] waitForId missing
+skipped 03 [block.json] enter the code: 14 chars | not run: step 2 failed
+skipped 04 [tail.json] waitForId 'first' or 'second' | not run: step 2 failed
+skipped 05 [tail.json] tapText OK | not run: step 2 failed
+skipped 06 setPermission camera denied | not run: step 2 failed
+skipped 07 assertText two lines | not run: step 2 failed
+EOF
+verdict
+
+# No step failed here: the condition did, before its step was counted.
+dev_case not-run-when-unreadable
+printf 'not a dump' > "$case_dir/adb/dump-1.xml"
+flow_file "$case_dir/block.json" '{ "do": "tapId", "value": "a" }' '{ "do": "tapId", "value": "b" }'
+flow_file "$case_dir/flow.json" '{ "do": "wait", "value": "0" }' \
+  '{ "do": "include", "value": "block.json", "when": { "visibleId": "title" } }' '{ "do": "wait", "value": "0" }'
+run_flow "$case_dir/flow.json"
+begin "not run: a condition that cannot be read - its steps and the ones after it, and no step is called failed"
+status_is 1; fake_used; red_is error FlowError 0 1
+steps_are <<'EOF'
+passed 01 wait 0
+error 00 flow
+skipped 02 [block.json] tapId a | not run: the flow stopped before step 2
+skipped 03 [block.json] tapId b | not run: the flow stopped before step 2
+skipped 04 wait 0 | not run: the flow stopped before step 2
+EOF
+verdict
+
+dev_case not-run-signal
+screen "$case_dir/adb/dump-1.xml" "$(node TextView title Today)"
+flow_file "$case_dir/flow.json" '{ "do": "waitForId", "value": "title", "timeout": 1 }' '{ "do": "wait", "value": "30" }' '{ "do": "tapId", "value": "title" }'
+cut_flow TERM "$case_dir/flow.json"
+begin "not run: a flow stopped by a signal lists the steps after the one it was stopped in"
+status_is 143; has res/flow.xml "stopped by SIGTERM before the flow finished"
+steps_are <<'EOF'
+passed 01 waitForId title
+failure 02 wait 30
+skipped 03 tapId title | not run: step 2 failed
+EOF
+verdict
+
+dev_case not-run-scroll
+screen "$case_dir/adb/dump-1.xml" "$(node TextView title Today)"
+flow_file "$case_dir/flow.json" '{ "do": "scrollToText", "value": "Target", "timeout": 1 }' '{ "do": "tapText", "value": "Target" }'
+run_flow "$case_dir/flow.json"
+begin "not run: a red scroll step lists the steps after it"
+status_is 1; fake_used
+steps_are <<'EOF'
+failure 01 scrollToText Target
+skipped 02 tapText Target | not run: step 1 failed
+EOF
+verdict
+
+# The builder refused the file, so there are no steps to list - and a descriptor
+# 3 the caller had open is not taken for them.
+dev_case not-run-refused
+flow_file "$case_dir/flow.json" '{ "do": "wait", "value": "0" }' '{ "do": "assertText", "value": "${NR_NOT_SET}" }'
+printf 'wait\037%017d\0' 0 | tr 0 '\037' > "$case_dir/other"
+run_flow "$case_dir/flow.json" 3< "$case_dir/other"
+begin "not run: a flow file that does not build has only its 00 flow"
+status_is 1; has res/flow.xml "NR_NOT_SET is not set"
+steps_are <<'EOF'
+failure 00 flow
+EOF
+verdict
+
+dev_case not-run-green
+screen "$case_dir/adb/dump-1.xml" "$(node TextView title Today)"
+flow_file "$case_dir/flow.json" '{ "do": "assertText", "value": "Today" }' '{ "do": "wait", "value": "0", "when": { "platform": "ios" } }' '{ "do": "wait", "value": "0" }'
+run_flow "$case_dir/flow.json"
+begin "not run: a green flow lists its steps as before"
+status_is 0; fake_used; lacks res/flow.xml "not run"
+steps_are <<'EOF'
+passed 01 assertText Today
+skipped 02 wait 0 | condition not met: platform 'ios' (this run: android)
+passed 03 wait 0
+EOF
+verdict
+
 # ── preparation, teardown and the fixture step (#55) ────────────────────────
 # fx_case <name> - an Android case with a fixture service of its own
 # (tests/fake-sdk/fixture-server) and a config whose variant "app" names it, the
@@ -9637,6 +9781,21 @@ run_fx "$case_dir/flow.json" FX_TOKEN=synthetic-token
 fx_end
 begin "teardown: a first step that ran and failed - the teardown runs"
 status_is 1; [ "$(asked delete-account)" = 1 ] || no "delete-account asked $(asked delete-account) times, wanted 1"; lacks out.txt "teardown skipped"
+verdict
+
+# The list of steps and the teardown are both read on the way out (#137).
+fx_case fx-teardown-not-run
+fx_tears '' '{ "do": "wait", "value": "0" }, { "do": "waitForId", "value": "missing", "timeout": 1 }, { "do": "tapId", "value": "title" }, { "do": "wait", "value": "0" }'
+run_fx "$case_dir/flow.json" FX_TOKEN=synthetic-token
+fx_end
+begin "teardown: after a red step the steps it did not reach are listed, and the teardown is called once"
+status_is 1; [ "$(asked delete-account)" = 1 ] || no "the teardown was not called once"
+steps_are <<'EOF'
+passed 01 wait 0
+failure 02 waitForId missing
+skipped 03 tapId title | not run: step 2 failed
+skipped 04 wait 0 | not run: step 2 failed
+EOF
 verdict
 
 fx_case fx-all-skipped

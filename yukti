@@ -6539,11 +6539,11 @@ flow_results(){
         printf 'after\t%s\t%s\n' "$t0" "$(now)" >> "$FLOW_REC.threads" 2>/dev/null || true; fi
   fi
   ro_n="$(cat "$FLOW_REC.root-only" 2>/dev/null || true)"; ro_n=${#ro_n}
-  out="$(YUKTI_ROOT_ONLY_N="$ro_n" "$PY" - "$FLOW_FILE" "$FLOW_REC" "$FLOW_CUR" "$FLOW_ERR" "$FLOW_T0" "$(now)" "$st" "$RESULTS_DIR" "$YUKTI_PLATFORM" "$FLOW_TREE" "$udid" "$CONFIG" "${YUKTI_VARIANT:-}" <<'PY'
+  out="$(YUKTI_ROOT_ONLY_N="$ro_n" "$PY" - "$FLOW_FILE" "$FLOW_REC" "$FLOW_CUR" "$FLOW_ERR" "$FLOW_T0" "$(now)" "$st" "$RESULTS_DIR" "$YUKTI_PLATFORM" "$FLOW_TREE" "$udid" "$CONFIG" "${YUKTI_VARIANT:-}" "${FLOW_STEPS_FD:-}" <<'PY'
 import os, sys, time
 from xml.sax.saxutils import escape, quoteattr
 
-flow, rec, cur, errf, t0, t1, st, outdir, plat, treef, udid, config, variant = sys.argv[1:14]
+flow, rec, cur, errf, t0, t1, st, outdir, plat, treef, udid, config, variant, stepsfd = sys.argv[1:15]
 SEP = "\x1f"
 
 def num(v, d=0.0):
@@ -7051,8 +7051,48 @@ elif int(num(st)) != 0:
     cases.append('    <testcase classname=%s name="00 flow" time="0.000">\n'
                  '      <%s message=%s type="%s"/>\n'
                  '    </testcase>' % (quoteattr(stem), tag, quoteattr(msg), kind))
+# The steps a stopped flow did not reach (#137). A step missing from the file
+# reads the same as a step the flow never had, so they are listed after the red
+# one. The whole list is on the descriptor the loop reads, from its start: a step
+# the loop had taken and not begun is then not lost. Numbered as the loop does
+# it, where a guard is not a step; the value in the words of step_said, and a
+# permission with its state. A flow stopped before its steps were built has no
+# list. One that cannot be read is a line, and the result is written without it.
+def not_run():
+    if int(num(st)) == 0 or not stepsfd: return []
+    try:
+        with os.fdopen(os.dup(int(stepsfd)), "rb") as fh:
+            fh.seek(0)
+            body = fh.read().decode("utf-8", "replace")
+    except OSError as e:
+        notes.append("steps that did not run are not listed: %s" % (e.strerror or e))
+        return []
+    known = set(x["i"] for x in steps + ([failing] if failing else []))
+    left, i = [], 0
+    for r in body.split("\0"):
+        f = r.split(SEP)
+        if len(f) < 18 or f[0] == "__when": continue
+        i += 1
+        if i in known: continue
+        value = f[1].replace("\n", " ").replace("\r", " ")
+        if f[0] == "waitForId" and "\x1e" in value:
+            value = " or ".join("'%s'" % v for v in value.split("\x1e"))
+        if f[0] == "setPermission": value += " " + f[17].replace("state=", "", 1)
+        left.append({"i": i, "verb": f[0], "value": value,
+                     "src": f[8].replace("\n", " ").replace("\r", " "), "title": f[13]})
+    return left
+left = not_run()
+# Skipped is the one word JUnit has for them; the message tells them from a step
+# a condition switched off. When no step failed - a "when" that could not read
+# the screen, a signal between two steps - it names the first step not reached.
+for step in left:
+    why = "not run: " + ("step %d failed" % failing["i"] if failing is not None
+                         else "the flow stopped before step %d" % left[0]["i"])
+    cases.append('    <testcase classname=%s name=%s time="0.000">\n'
+                 '      <skipped message=%s/>\n'
+                 '    </testcase>' % (quoteattr(stem), quoteattr(shown(step)), quoteattr(why)))
 
-skips = sum(1 for s in steps if s["skip"])
+skips = sum(1 for s in steps if s["skip"]) + len(left)
 # Where the flow's time went (#213): the leaves the engine counted beside the
 # record (read_note, tnote, ttext, pause_s, swipe_note, the lookups' own clock),
 # and "other" - what is left of the flow's time: the connect of idb, the start
@@ -7652,7 +7692,7 @@ flow(){
   done
   [ -n "$args" ] || die "usage: yukti flow [--check] <file.json>"
   local f="$args" st; [ -f "$f" ] || die "no flow file '$f'"; paths; vid_flag
-  FLOW_FILE="$f"; FLOW_IDX=0; FLOW_ART=""
+  FLOW_FILE="$f"; FLOW_IDX=0; FLOW_ART=""; FLOW_STEPS_FD=""
   FLOW_BOUND="$(mktemp)"; FLOW_BLOCKED=""; FLOW_TEARS=0; FLOW_BEGAN=""; FLOW_TZ_READ=""; FLOW_PLAT_KIND=""
   if [ "$chk" = 1 ]; then
     say "checking flow: $f"
@@ -8643,8 +8683,9 @@ PY
   while IFS= read -r wl; do warn "$wl"; done < "$gwarn"
   rm -f "$gerr" "$gwarn"
   # Opened and then unlinked: the loop keeps reading it, and no path is left
-  # behind whichever way the flow ends.
-  exec 3< "$steps"; rm -f "$steps"
+  # behind whichever way the flow ends. The results of a stopped flow read it
+  # again from the start, for the steps that did not run (#137).
+  exec 3< "$steps"; rm -f "$steps"; FLOW_STEPS_FD=3
   # A flow whose preparation did not work did not run: every step is listed as
   # not run, with the reason, and the flow is not a pass and not a failure.
   if [ -n "$FLOW_BLOCKED" ]; then
@@ -8848,7 +8889,7 @@ PY
       # The eleventh is the id that ended a wait for the first of several (#215).
       printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$FLOW_IDX" "$do_" "$rval" "$FLOW_S0" "$(now)" "$FLOW_ART" "${FLOW_OPT_MISS//[$'\n\r']/ }" "${src//[$'\n\r']/ }" "$ttl" "${FLOW_OPT_MISS:+optional}" "${FLOW_FOUND//[$'\n\r']/ }" >> "$FLOW_REC"
   done
-  exec 3<&-
+  FLOW_STEPS_FD=""; exec 3<&-
   export YUKTI_STEP_SRC=""
   if [ "$chk" = 1 ]; then ok "flow checks out: $f - $FLOW_IDX steps"
   elif [ -n "${FLOW_CUT:-}" ]; then skipped "flow skipped from $FLOW_CUT - not a pass: the steps after it did not run"
