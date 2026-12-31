@@ -1985,6 +1985,26 @@ error: the engine does not tell the two apart.
 The exit status is 1 for both kinds; tools that count reds by `<failure>` have
 to count `<error>` as well.
 
+### Steps that did not run
+
+A flow stops at its first red step. The steps after it are in the JUnit file all
+the same, so that a report says what was left unchecked: each is a `skipped`
+testcase named as if it had run - number, block, title - with the message
+
+- `not run: step N failed` - step N is the red one, a step stopped by a time limit
+  or Ctrl+C included;
+- `not run: the flow stopped before step N` - no step failed: a `when` could not
+  read the screen, and the red is on `00 flow`.
+
+A step under a `when` that was never asked is `not run` too, without the
+condition. `condition not met:` stays the message of a step a condition switched
+off, `optional wait ended` of a wait that ran, `platform:` and `blocked:` of a flow
+cut short without a red. All of them are in the suite's `skipped` count: to count
+the steps left unchecked by a failure, count the messages that start with
+`not run:`. A flow that passed has none. A flow refused before its steps were
+built - a file that is not valid JSON, a variable that is not set, a preparation
+the author has to fix - has only its `00 flow`: there is no list of steps yet.
+
 ### What a failed flow leaves
 
 Beside `<flow>.xml`, a flow whose step failed - or whose `when` could not read

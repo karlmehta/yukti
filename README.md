@@ -80,7 +80,8 @@ and [`flows/`](flows/) for template flows (login, form entry) to customize for y
 Every flow leaves a JUnit XML file in `yukti-results/` (set `YUKTI_RESULTS_DIR` to
 move it) with one entry per step: what ran, how long it took, and - when the run
 stops - which step failed and why. It is written even when a flow dies mid-way,
-because that is when it matters. Report viewers and CI read the format as is:
+because that is when it matters. The steps after the failed one are in it too, as
+`skipped` with `not run: step N failed`. Report viewers and CI read the format as is:
 
 ```
 - uses: actions/upload-artifact@v4

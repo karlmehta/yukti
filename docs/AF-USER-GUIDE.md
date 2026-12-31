@@ -324,7 +324,9 @@ at ids: a condition can therefore skip a step that `tapText` would have found.
 That is deliberate - a condition decides whether a step runs, and one that can be
 satisfied by markup changes the course of a flow - and it is why a skip is never
 silent: the line in the console and the `skipped` entry are how a condition that
-is too strict shows up.
+is too strict shows up. A step the flow never reached, because an earlier one
+failed, is a `skipped` testcase as well, with `not run: step N failed` in place
+of the condition.
 
 `zeroSizeId` holds when an element with this id is in the tree at zero size -
 the case of a control that grows in with an animation and sometimes stays at its
